@@ -70,7 +70,7 @@ ink-n-lens-sarvam/
 
 ```bash
 git clone https://github.com/krhrishabh14/INK-N-LENS-BY-SARVAM-AI.git
-cd ink-n-lens-sarvam
+cd INK-N-LENS-BY-SARVAM-AI
 
 ```
 
