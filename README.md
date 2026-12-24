@@ -1,6 +1,6 @@
 
 ```text
-ink-n-lens-sarvam/
+ink-n-lens-sarvam-ai/
 ├── backend/
 │   ├── main.py              # FastAPI server exposing /process and /narrate
 │   ├── sarvam_client.py     # Calls Document AI, Sarvam 105B, and Bulbul
