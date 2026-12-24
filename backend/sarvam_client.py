@@ -51,9 +51,10 @@ class SarvamClient:
             "model": "sarvam-105b",
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.6,
-            "max_tokens": 4096,
+            "max_tokens": 2048,
+            "reasoning_effort": "low",
         }
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(timeout=90.0) as client:
             resp = await client.post(
                 f"{BASE_URL}/v1/chat/completions",
                 headers=self.headers,
@@ -62,8 +63,10 @@ class SarvamClient:
             resp.raise_for_status()
             data = resp.json()
             msg = data["choices"][0]["message"]
-            content = msg.get("content") or ""
-            return {"content": content.strip()}
+            content = (msg.get("content") or "").strip()
+            if not content:
+                content = (msg.get("reasoning_content") or "").strip()
+            return {"content": content}
 
     async def synthesize_speech(
         self,
