@@ -52,7 +52,6 @@ class SarvamClient:
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.6,
             "max_tokens": 4096,
-            "reasoning_effort": "none",
         }
         async with httpx.AsyncClient(timeout=60.0) as client:
             resp = await client.post(
