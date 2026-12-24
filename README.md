@@ -69,7 +69,7 @@ ink-n-lens-sarvam/
 ### 1. Clone the repository
 
 ```bash
-git clone [https://github.com/](https://github.com/)krhrishabh14/ink-n-lens-sarvam-ai.git
+git clone https://github.com/krhrishabh14/ink-n-lens-sarvam-ai.git
 cd ink-n-lens-sarvam
 
 ```
