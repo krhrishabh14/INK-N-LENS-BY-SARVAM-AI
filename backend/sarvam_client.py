@@ -1,3 +1,4 @@
+import base64
 import os
 from dotenv import load_dotenv
 import httpx
@@ -20,8 +21,7 @@ class SarvamClient:
 
     async def extract_document_text(self, file_bytes: bytes, filename: str) -> str:
         """
-        Day 1 stub / wiring for Sarvam Document AI.
-        Replace endpoint path & payload if your Sarvam Indus dashboard specifies a versioned route.
+        Extracts clean text from an uploaded PDF/image using Sarvam Document AI.
         """
         async with httpx.AsyncClient(timeout=60.0) as client:
             files = {"file": (filename, file_bytes)}
@@ -49,6 +49,7 @@ class SarvamClient:
             "model": "sarvam-105b",
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.6,
+            "max_tokens": 2048,
         }
         async with httpx.AsyncClient(timeout=60.0) as client:
             resp = await client.post(
@@ -61,3 +62,32 @@ class SarvamClient:
             return {
                 "content": data["choices"][0]["message"]["content"]
             }
+
+    async def synthesize_speech(
+        self,
+        text: str,
+        language_code: str = "en-IN",
+        speaker: str = "simran_en_customer",
+        pace: float = 1.0,
+    ) -> bytes:
+        """
+        Calls Bulbul v4 Flash (POST /text-to-speech) and returns decoded WAV audio bytes.
+        REST limit is 2,500 characters per request.
+        """
+        payload = {
+            "text": text[:2500],
+            "language_code": language_code,
+            "model": "bulbul:v4-flash",
+            "speaker": speaker,
+            "pace": pace,
+        }
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            resp = await client.post(
+                f"{BASE_URL}/text-to-speech",
+                headers=self.headers,
+                json=payload,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            audio_b64 = data["audios"][0]
+            return base64.b64decode(audio_b64)
