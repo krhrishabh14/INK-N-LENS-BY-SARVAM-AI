@@ -15,29 +15,41 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY", "")
 BASE_URL = "https://api.sarvam.ai"
 MAX_TTS_CHARS = 490  # Safe margin under the 500-char bulbul:v4-pro limit (tags included)
+MAX_TTS_SEGMENTS = 10  # Well below bulbul:v4-pro's 24-segment limit per request
 
 
-def _split_text_for_bulbul(text: str, max_len: int = MAX_TTS_CHARS) -> list[str]:
+def _split_text_for_bulbul(
+    text: str,
+    max_len: int = MAX_TTS_CHARS,
+    max_segments: int = MAX_TTS_SEGMENTS,
+) -> list[str]:
   """
-    Splits text into sentence-based chunks <= max_len characters,
+    Splits text into chunks <= max_len characters AND <= max_segments sentences,
     carrying over any active emotion tag to the next chunk.
     """
-  sentences = re.split(r"(?<=[.!?।])\s+", text.strip())
+  sentences = [
+      s.strip()
+      for s in re.split(r"(?<=[.!?।])\s+|\n+", text.strip())
+      if s.strip()
+  ]
   chunks: list[str] = []
   current = ""
+  current_segments = 0
   active_emotion = ""
 
   for sentence in sentences:
-    if not sentence:
-      continue
-
     tags = re.findall(
         r"<(/?)(happy|sad|angry|fear|confused|lust|whisper|shout)>", sentence
     )
     candidate = f"{current} {sentence}".strip() if current else sentence
 
-    if len(candidate) <= max_len:
+    if (
+        current
+        and len(candidate) <= max_len
+        and current_segments + 1 <= max_segments
+    ):
       current = candidate
+      current_segments += 1
     else:
       if current:
         chunks.append(current)
@@ -47,6 +59,7 @@ def _split_text_for_bulbul(text: str, max_len: int = MAX_TTS_CHARS) -> list[str]
           else sentence
       )
       current = prefixed[:max_len]
+      current_segments = 1
 
     for is_closing, tag_name in tags:
       active_emotion = "" if is_closing else f"<{tag_name}>"
@@ -122,8 +135,7 @@ class SarvamClient:
         "model": "sarvam-105b",
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.6,
-        "max_tokens": 2048,
-        "reasoning_effort": "low",
+        "max_tokens": 4096,
     }
     async with httpx.AsyncClient(timeout=90.0) as client:
       resp = await client.post(
@@ -134,9 +146,21 @@ class SarvamClient:
       resp.raise_for_status()
       data = resp.json()
       msg = data["choices"][0]["message"]
+      print(
+          "[Sarvam 105B debug] keys:",
+          list(msg.keys()),
+          "finish_reason:",
+          data["choices"][0].get("finish_reason"),
+      )
+
       content = (msg.get("content") or "").strip()
       if not content:
         content = (msg.get("reasoning_content") or "").strip()
+      if not content:
+        raise ValueError(
+            "Sarvam 105B returned empty content. Response keys:"
+            f" {list(msg.keys())}"
+        )
       return {"content": content}
 
   def _synthesize_chunk_sync(
@@ -171,7 +195,8 @@ class SarvamClient:
   ) -> bytes:
     """
         Calls Bulbul v4 Pro via the sarvamai SDK.
-        Automatically splits text over 500 chars into sentence chunks and merges the WAV audio.
+        Automatically splits text over 490 chars or 10 segments into chunks
+        and merges the resulting WAV audio.
         """
     chunks = _split_text_for_bulbul(text)
     if not chunks:
