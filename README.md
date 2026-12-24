@@ -86,7 +86,7 @@ cp .env.example .env
 Add your key:
 
 ```env
-SARVAM_API_KEY= sk_2gip4ro5_GpnhrDpifWSPsNSEzcrmmfeV
+SARVAM_API_KEY=your_sarvam_api_key_here
 
 ```
 
