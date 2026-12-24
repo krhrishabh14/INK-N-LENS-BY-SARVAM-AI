@@ -69,7 +69,7 @@ ink-n-lens-sarvam/
 ### 1. Clone the repository
 
 ```bash
-git clone [https://github.com/](https://github.com/)<your-username>/ink-n-lens-sarvam.git
+git clone [https://github.com/](https://github.com/)krhrishabh14/ink-n-lens-sarvam-ai.git
 cd ink-n-lens-sarvam
 
 ```
@@ -86,7 +86,7 @@ cp .env.example .env
 Add your key:
 
 ```env
-SARVAM_API_KEY=your_sarvam_api_key_here
+SARVAM_API_KEY= sk_2gip4ro5_GpnhrDpifWSPsNSEzcrmmfeV
 
 ```
 
