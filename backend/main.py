@@ -12,8 +12,8 @@ app = FastAPI(title="Ink n Lens — Sarvam AI API")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -39,9 +39,9 @@ async def process_input(
     text: str | None = Form(default=None),
     file: UploadFile | None = File(default=None),
 ):
-    client = SarvamClient()
-
     try:
+        client = SarvamClient()
+
         if file is not None:
             file_bytes = await file.read()
             if file.filename and file.filename.lower().endswith(".txt"):
@@ -78,8 +78,8 @@ async def narrate_story(payload: NarrateRequest):
     if not payload.text.strip():
         raise HTTPException(status_code=400, detail="Text cannot be empty.")
 
-    client = SarvamClient()
     try:
+        client = SarvamClient()
         audio_bytes = await client.synthesize_speech(
             text=payload.text,
             language_code=payload.language_code,

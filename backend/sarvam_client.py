@@ -1,9 +1,10 @@
 import base64
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 import httpx
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY", "")
 BASE_URL = "https://api.sarvam.ai"
@@ -43,13 +44,15 @@ class SarvamClient:
             "You are Ink n Lens. Convert the following passage into:\n"
             "1. A crisp, cinematic short-form narrative (150-250 words).\n"
             "2. Exactly 3 active-recall quiz questions with short answers.\n\n"
+            "Output ONLY the narrative and the 3 quiz questions. Do not include word counts or reasoning.\n\n"
             f"Passage:\n{text}"
         )
         payload = {
             "model": "sarvam-105b",
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.6,
-            "max_tokens": 2048,
+            "max_tokens": 4096,
+            "reasoning_effort": "none",
         }
         async with httpx.AsyncClient(timeout=60.0) as client:
             resp = await client.post(
@@ -59,9 +62,9 @@ class SarvamClient:
             )
             resp.raise_for_status()
             data = resp.json()
-            return {
-                "content": data["choices"][0]["message"]["content"]
-            }
+            msg = data["choices"][0]["message"]
+            content = msg.get("content") or ""
+            return {"content": content.strip()}
 
     async def synthesize_speech(
         self,
