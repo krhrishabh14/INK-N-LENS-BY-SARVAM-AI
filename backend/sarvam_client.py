@@ -125,12 +125,16 @@ class SarvamClient:
         Calls Sarvam 105B to rewrite dense text into a cinematic summary + 3 recall quiz questions.
         """
     prompt = (
-        "You are Ink n Lens. Convert the following passage into:\n"
-        "1. A crisp, cinematic short-form narrative (150-250 words).\n"
-        "2. Exactly 3 active-recall quiz questions with short answers.\n\n"
-        "Output ONLY the narrative and the 3 quiz questions. Do not include"
-        f" word counts or reasoning.\n\nPassage:\n{text}"
-    )
+            "You are Ink n Lens. Convert the following passage into:\n"
+            "1. A crisp, cinematic short-form narrative (150-250 words) written for dramatic voice narration.\n"
+            "   You may sprinkle ONLY these exact Bulbul v4 Pro tags where they naturally fit the story:\n"
+            "   - Emotion tags (place before a sentence, close with </tag> when returning to normal): <happy>, <sad>, <angry>, <fear>, <confused>, <whisper>, <shout>\n"
+            "   - Sound tags (place at a pause, never close): [LAUGH], [CRY], [SIGH], [COUGH]\n"
+            "   Use at most one emotion tag and one sound tag per sentence. Do NOT use any other tags or Markdown.\n"
+            "2. Exactly 3 active-recall quiz questions with short answers.\n\n"
+            "Output ONLY the narrative and the 3 quiz questions. Do not include word counts or reasoning.\n\n"
+            f"Passage:\n{text}"
+        )
     payload = {
         "model": "sarvam-105b",
         "messages": [{"role": "user", "content": prompt}],
