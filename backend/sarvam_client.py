@@ -129,16 +129,12 @@ class SarvamClient:
   async def reimagine_story(self, text: str) -> dict:
     """
         Calls Sarvam 105B to rewrite dense text into a cinematic summary + 3 recall quiz questions.
+        Retries once automatically if the model returns empty final content.
         """
     prompt = (
-        "You are Ink n Lens. Convert the passage below into:\n"
-        "1. A crisp, cinematic short-form narrative (150-220 words) for dramatic voice narration.\n"
-        "   Optionally use these Bulbul v4 Pro tags where they fit naturally:\n"
-        "   - Emotion tags (open with <tag>, close with </tag>): <happy>, <sad>, <angry>, <fear>, <confused>, <whisper>, <shout>\n"
-        "   - Sound tags (standalone, no closing tag): [LAUGH], [CRY], [SIGH], [COUGH]\n"
-        "   At most one emotion tag and one sound tag per sentence. No Markdown or other tags.\n"
-        "2. Exactly 3 active-recall quiz questions with short answers.\n\n"
-        "Output ONLY the narrative and the 3 quiz questions.\n\n"
+        "Rewrite the passage below as a vivid 150-word spoken-word story, "
+        "followed by 3 short active-recall quiz questions with answers. "
+        "Use plain text only. No tags, no Markdown.\n\n"
         f"Passage:\n{text}"
     )
     payload = {
@@ -146,31 +142,36 @@ class SarvamClient:
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.6,
         "max_tokens": 8192,
+        "reasoning_effort": "low",
     }
     async with httpx.AsyncClient(timeout=90.0) as client:
-      resp = await client.post(
-          f"{BASE_URL}/v1/chat/completions",
-          headers=self.headers,
-          json=payload,
-      )
-      resp.raise_for_status()
-      data = resp.json()
-      choice = data["choices"][0]
-      msg = choice["message"]
-      print(
-          "[Sarvam 105B debug] keys:",
-          list(msg.keys()),
-          "finish_reason:",
-          choice.get("finish_reason"),
-      )
-
-      content = _clean_llm_output(msg.get("content") or "")
-      if not content:
-        raise ValueError(
-            "Sarvam 105B returned empty final content "
-            f"(finish_reason={choice.get('finish_reason')})."
+      last_finish_reason = None
+      for attempt in range(2):
+        resp = await client.post(
+            f"{BASE_URL}/v1/chat/completions",
+            headers=self.headers,
+            json=payload,
         )
-      return {"content": content}
+        resp.raise_for_status()
+        data = resp.json()
+        choice = data["choices"][0]
+        msg = choice["message"]
+        last_finish_reason = choice.get("finish_reason")
+        print(
+            f"[Sarvam 105B debug] attempt={attempt + 1} keys:",
+            list(msg.keys()),
+            "finish_reason:",
+            last_finish_reason,
+        )
+
+        content = _clean_llm_output(msg.get("content") or "")
+        if content:
+          return {"content": content}
+
+      raise ValueError(
+          "Sarvam 105B returned empty final content "
+          f"(finish_reason={last_finish_reason})."
+      )
 
   def _synthesize_chunk_sync(
       self,
