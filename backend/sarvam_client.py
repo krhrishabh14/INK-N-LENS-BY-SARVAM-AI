@@ -19,6 +19,15 @@ BASE_URL = "https://api.sarvam.ai"
 MAX_TTS_CHARS = 490  # Safe margin under the 500-char bulbul:v4-pro limit (tags included)
 MAX_TTS_SEGMENTS = 10  # Well below bulbul:v4-pro's 24-segment limit per request
 
+LANGUAGE_NAMES = {
+    "en-IN": "English",
+    "hi-IN": "Hindi",
+    "ta-IN": "Tamil",
+    "te-IN": "Telugu",
+    "bn-IN": "Bengali",
+    "mr-IN": "Marathi",
+}
+
 
 def _clean_llm_output(text: str) -> str:
   """Removes any <think>...</think> reasoning blocks if present."""
@@ -133,14 +142,17 @@ class SarvamClient:
 
     raise ValueError(f"Unsupported file type: {filename}")
 
-  async def reimagine_story(self, text: str) -> dict:
+  async def reimagine_story(
+      self, text: str, language_code: str = "en-IN"
+  ) -> dict:
     """
-        Calls Sarvam 105B to rewrite dense text into a cinematic story + 3 structured MCQ quiz cards.
-        Retries once automatically if the model returns empty or invalid output.
+        Calls Sarvam 105B to rewrite dense text into a cinematic story + 3 structured MCQ quiz cards
+        in the requested language. Retries once automatically if the model returns empty/invalid output.
         """
+    lang_name = LANGUAGE_NAMES.get(language_code, "English")
     prompt = (
-        "Rewrite the passage below as a vivid 150-word spoken-word story, "
-        "and create 3 multiple-choice active-recall quiz questions based on it.\n\n"
+        f"Rewrite the passage below as a vivid 150-word spoken-word story in {lang_name}, "
+        f"and create 3 multiple-choice active-recall quiz questions based on it in {lang_name}.\n\n"
         "Respond with ONLY valid JSON in this exact format (no Markdown code fences, no extra text):\n"
         "{\n"
         '  "story": "The vivid spoken-word story as plain text...",\n'
@@ -176,10 +188,8 @@ class SarvamClient:
         msg = choice["message"]
         last_finish_reason = choice.get("finish_reason")
         print(
-            f"[Sarvam 105B debug] attempt={attempt + 1} keys:",
-            list(msg.keys()),
-            "finish_reason:",
-            last_finish_reason,
+            f"[Sarvam 105B debug] attempt={attempt + 1} lang={language_code} "
+            f"keys={list(msg.keys())} finish_reason={last_finish_reason}"
         )
 
         raw = _clean_llm_output(msg.get("content") or "")
@@ -202,7 +212,6 @@ class SarvamClient:
                 ),
             }
         except json.JSONDecodeError:
-          # Fallback: return plain text story if JSON parsing fails on the last attempt
           if attempt == 1:
             return {"story": raw, "quiz": []}
 

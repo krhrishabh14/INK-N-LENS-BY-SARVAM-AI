@@ -10,7 +10,7 @@ from sarvam_client import SarvamClient
 
 app = FastAPI(title="Ink n Lens API", version="1.0.0")
 
-# Allow local Vite dev servers (5173 & 5174)
+# Allow local Vite dev servers & deployed frontend URLs
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -18,6 +18,8 @@ app.add_middleware(
         "http://127.0.0.1:5173",
         "http://localhost:5174",
         "http://127.0.0.1:5174",
+        "http://localhost:5175",
+        "http://127.0.0.1:5175",
         "*",
     ],
     allow_credentials=True,
@@ -47,10 +49,11 @@ async def health():
 async def process_content(
     text: Optional[str] = Form(default=None),
     file: Optional[UploadFile] = File(default=None),
+    language_code: str = Form(default="en-IN"),
 ):
   """
-    Accepts either pasted text or an uploaded PDF/TXT/MD file.
-    Returns structured story prose + active-recall MCQ quiz array.
+    Accepts either pasted text or an uploaded PDF/TXT/MD file plus target language_code.
+    Returns structured story prose + active-recall MCQ quiz array in that language.
     """
   try:
     source_text = ""
@@ -70,7 +73,9 @@ async def process_content(
           detail="Please provide text or upload a PDF/TXT/MD file.",
       )
 
-    result = await sarvam.reimagine_story(source_text)
+    result = await sarvam.reimagine_story(
+        source_text, language_code=language_code
+    )
     story = result.get("story", "")
     quiz = result.get("quiz", [])
 
@@ -78,6 +83,7 @@ async def process_content(
         "story": story,
         "reimagined_story": story,
         "quiz": quiz,
+        "language_code": language_code,
     }
 
   except HTTPException:
