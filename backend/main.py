@@ -6,8 +6,11 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from sarvam_client import SarvamClient
-
+try:
+    from backend.sarvam_client import SarvamClient
+except ModuleNotFoundError:
+    from sarvam_client import SarvamClient
+    
 app = FastAPI(title="Ink n Lens API", version="1.0.0")
 
 # Allow local Vite dev servers & deployed frontend URLs
@@ -123,3 +126,7 @@ async def narrate_story(req: NarrateRequest):
     raise
   except Exception as exc:
     raise HTTPException(status_code=500, detail=str(exc))
+
+from backend.sarvam_adapters import router as sarvam_router
+
+app.include_router(sarvam_router)
