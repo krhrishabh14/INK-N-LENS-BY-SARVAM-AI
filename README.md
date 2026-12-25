@@ -99,12 +99,12 @@ Open `http://localhost:5173` in your browser.
 
 ## 📍 Build Progress
 
-- [x] **Day 1:** Repo setup, FastAPI backend, React/Vite MVP, CORS & `.env` loading, end-to-end **Sarvam 105B** + **Bulbul v4 Flash** flow working locally
-- [ ] **Day 2:** Polish Sarvam 105B prompt & response parsing (strip reasoning scratchpad, structure quiz cards)
-- [ ] **Day 3:** Full Sarvam Document AI PDF extraction + error handling
-- [ ] **Day 4:** Language/speaker selector for Bulbul narration & UI polish
-- [ ] **Day 5:** Final demo recording, deployment & hackathon submission
-
+## 📍 Build Progress
+- [x] *Day 1:* Repo setup, FastAPI backend, React/Vite MVP, CORS & .env loading, end-to-end *Sarvam 105B* + *Bulbul v4 Flash* flow working locally
+- [x] *Day 2:* Polish Sarvam 105B prompt & response parsing (strip reasoning scratchpad, structure quiz cards)
+- [ ] *Day 3:* Full Sarvam Document AI PDF extraction + error handling
+- [x] *Day 4:* Language/speaker selector for Bulbul narration & UI polish
+- [ ] *Day 5:* Final demo recording, deployment & hackathon submission
 ---
 
 ## 👤 Author
