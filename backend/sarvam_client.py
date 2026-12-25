@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -134,13 +135,24 @@ class SarvamClient:
 
   async def reimagine_story(self, text: str) -> dict:
     """
-        Calls Sarvam 105B to rewrite dense text into a cinematic summary + 3 recall quiz questions.
-        Retries once automatically if the model returns empty final content.
+        Calls Sarvam 105B to rewrite dense text into a cinematic story + 3 structured MCQ quiz cards.
+        Retries once automatically if the model returns empty or invalid output.
         """
     prompt = (
         "Rewrite the passage below as a vivid 150-word spoken-word story, "
-        "followed by 3 short active-recall quiz questions with answers. "
-        "Use plain text only. No tags, no Markdown.\n\n"
+        "and create 3 multiple-choice active-recall quiz questions based on it.\n\n"
+        "Respond with ONLY valid JSON in this exact format (no Markdown code fences, no extra text):\n"
+        "{\n"
+        '  "story": "The vivid spoken-word story as plain text...",\n'
+        '  "quiz": [\n'
+        "    {\n"
+        '      "question": "Question text?",\n'
+        '      "options": ["Option A", "Option B", "Option C", "Option D"],\n'
+        '      "answer": "Option A",\n'
+        '      "explanation": "Brief 1-sentence explanation."\n'
+        "    }\n"
+        "  ]\n"
+        "}\n\n"
         f"Passage:\n{text}"
     )
     payload = {
@@ -170,9 +182,29 @@ class SarvamClient:
             last_finish_reason,
         )
 
-        content = _clean_llm_output(msg.get("content") or "")
-        if content:
-          return {"content": content}
+        raw = _clean_llm_output(msg.get("content") or "")
+        if not raw:
+          continue
+
+        # Strip optional ```json ... ``` fences if the model adds them
+        cleaned = re.sub(
+            r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE
+        ).strip()
+        try:
+          parsed = json.loads(cleaned)
+          if isinstance(parsed, dict) and parsed.get("story"):
+            return {
+                "story": parsed["story"].strip(),
+                "quiz": (
+                    parsed.get("quiz", [])
+                    if isinstance(parsed.get("quiz"), list)
+                    else []
+                ),
+            }
+        except json.JSONDecodeError:
+          # Fallback: return plain text story if JSON parsing fails on the last attempt
+          if attempt == 1:
+            return {"story": raw, "quiz": []}
 
       raise ValueError(
           "Sarvam 105B returned empty final content "
