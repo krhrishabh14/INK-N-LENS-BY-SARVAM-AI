@@ -1,630 +1,530 @@
-import { useState, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+const DEFAULT_API_BASE = "https://ink-n-lens-by-sarvam-ai.onrender.com";
+
+const API_BASE = (
+  import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE
+)
+  .trim()
+  .replace(/\/+$/, "");
 
 const SAMPLE_TEXT =
   "Lost City of Time: A rogue archaeologist discovers a forgotten map to a city that exists outside time. But to unlock its secrets and locate the treasure buried within, they must face a brutal international syndicate and an ancient curse.";
 
-const SPEAKER_OPTIONS = [
-  { label: "Shubh (English)", value: "shubh_en_narration", lang: "en-IN" },
-  { label: "Simran (Hindi)", value: "simran_hi_narration", lang: "hi-IN" },
-  { label: "Roopa (Hindi)", value: "roopa_hi_narration", lang: "hi-IN" },
-  { label: "Shubh (Hindi Stories)", value: "shubh_hi_stories_mixed", lang: "hi-IN" },
-  { label: "Vijay (Tamil)", value: "vijay_ta_narration", lang: "ta-IN" },
-  { label: "Kavitha (Telugu)", value: "kavitha_te_narration", lang: "te-IN" },
-  { label: "Bimal (Bengali)", value: "bimal_bn_suspense", lang: "bn-IN" },
-  { label: "Soham (Marathi)", value: "soham_mr_narration", lang: "mr-IN" },
+const LANGUAGES = [
+  { code: "en-IN", label: "Shubh (English)" },
+  { code: "hi-IN", label: "Hindi (hi-IN)" },
+  { code: "bn-IN", label: "Bengali (bn-IN)" },
+  { code: "ta-IN", label: "Tamil (ta-IN)" },
+  { code: "te-IN", label: "Telugu (te-IN)" },
+  { code: "mr-IN", label: "Marathi (mr-IN)" },
 ];
 
-const S = {
-  page: {
-    minHeight: "100vh",
-    backgroundColor: "#0b0b0c",
-    color: "#f3f4f6",
-    fontFamily: "Inter, system-ui, -apple-system, sans-serif",
-    padding: "48px 16px",
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    boxSizing: "border-box",
-  },
-  header: { textAlign: "center", marginBottom: 40 },
-  title: {
-    fontSize: "2.75rem",
-    fontFamily: "Georgia, 'Times New Roman', serif",
-    fontWeight: 700,
-    margin: 0,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-    letterSpacing: "-0.02em",
-  },
-  diamond: { color: "#f0c954", fontSize: "1.4rem" },
-  subtitle: {
-    fontSize: "0.7rem",
-    textTransform: "uppercase",
-    letterSpacing: "0.28em",
-    color: "#9ca3af",
-    marginTop: 8,
-  },
-  main: {
-    width: "100%",
-    maxWidth: 760,
-    display: "flex",
-    flexDirection: "column",
-    gap: 24,
-  },
-  card: {
-    borderRadius: 16,
-    border: "1px solid #26262a",
-    backgroundColor: "#121215",
-    padding: 24,
-    boxShadow: "0 20px 40px rgba(0,0,0,0.45)",
-  },
-  cardGold: {
-    borderRadius: 16,
-    border: "1px solid rgba(240, 201, 84, 0.32)",
-    backgroundColor: "#121215",
-    padding: 24,
-    boxShadow: "0 20px 40px rgba(0,0,0,0.45)",
-  },
-  rowBetween: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    gap: 12,
-  },
-  tabs: {
-    display: "inline-flex",
-    borderRadius: 8,
-    border: "1px solid #26262a",
-    backgroundColor: "#0b0b0c",
-    padding: 4,
-    gap: 4,
-  },
-  tab: (active) => ({
-    padding: "6px 16px",
-    borderRadius: 6,
-    fontSize: "0.75rem",
-    fontWeight: 500,
-    cursor: "pointer",
-    backgroundColor: active ? "#1c1a14" : "transparent",
-    color: active ? "#f0c954" : "#9ca3af",
-    border: active ? "1px solid rgba(240, 201, 84, 0.5)" : "1px solid transparent",
-  }),
-  ghostBtn: {
-    fontSize: "0.75rem",
-    padding: "6px 12px",
-    borderRadius: 8,
-    border: "1px solid #2e2e33",
-    backgroundColor: "transparent",
-    color: "#e5e7eb",
-    cursor: "pointer",
-  },
-  goldOutlineBtn: {
-    fontSize: "0.75rem",
-    fontWeight: 500,
-    padding: "6px 14px",
-    borderRadius: 8,
-    border: "1px solid rgba(240, 201, 84, 0.6)",
-    backgroundColor: "rgba(240, 201, 84, 0.1)",
-    color: "#f0c954",
-    cursor: "pointer",
-  },
-  primaryBtn: {
-    borderRadius: 10,
-    backgroundColor: "#f0c954",
-    color: "#0b0b0c",
-    border: "none",
-    padding: "10px 24px",
-    fontSize: "0.875rem",
-    fontWeight: 600,
-    cursor: "pointer",
-  },
-  select: {
-    backgroundColor: "#0b0b0c",
-    color: "#f0c954",
-    border: "1px solid rgba(240, 201, 84, 0.45)",
-    borderRadius: 8,
-    padding: "6px 10px",
-    fontSize: "0.75rem",
-    outline: "none",
-    cursor: "pointer",
-  },
-  textarea: {
-    width: "100%",
-    boxSizing: "border-box",
-    borderRadius: 12,
-    border: "1px solid #26262a",
-    backgroundColor: "#0b0b0c",
-    padding: 16,
-    fontSize: "0.875rem",
-    lineHeight: 1.6,
-    color: "#f3f4f6",
-    outline: "none",
-    resize: "vertical",
-    fontFamily: "inherit",
-  },
-  dropzone: (active) => ({
-    cursor: "pointer",
-    borderRadius: 12,
-    border: `1px dashed ${active ? "#f0c954" : "#3f3f46"}`,
-    backgroundColor: active ? "rgba(240, 201, 84, 0.05)" : "#0b0b0c",
-    padding: "40px 20px",
-    textAlign: "center",
-  }),
-  filePill: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 16,
-    borderRadius: 999,
-    border: "1px solid rgba(240, 201, 84, 0.4)",
-    backgroundColor: "rgba(240, 201, 84, 0.1)",
-    padding: "6px 16px",
-    fontSize: "0.75rem",
-    color: "#f0c954",
-  },
-  errorBanner: {
-    borderRadius: 12,
-    border: "1px solid rgba(153, 27, 27, 0.7)",
-    backgroundColor: "rgba(69, 10, 10, 0.45)",
-    padding: "12px 16px",
-    fontSize: "0.875rem",
-    color: "#fecaca",
-  },
-  sectionTitle: {
-    fontSize: "1.3rem",
-    fontFamily: "Georgia, 'Times New Roman', serif",
-    fontWeight: 600,
-    color: "#ffffff",
-    margin: 0,
-  },
-  storyText: {
-    fontSize: "0.92rem",
-    lineHeight: 1.75,
-    color: "#e5e7eb",
-    whiteSpace: "pre-wrap",
-    marginTop: 16,
-    marginBottom: 0,
-  },
-  scorePill: {
-    borderRadius: 999,
-    border: "1px solid rgba(240, 201, 84, 0.5)",
-    backgroundColor: "rgba(240, 201, 84, 0.1)",
-    padding: "4px 14px",
-    fontSize: "0.75rem",
-    fontWeight: 500,
-    color: "#f0c954",
-  },
-  quizCard: {
-    borderRadius: 12,
-    border: "1px solid #26262a",
-    backgroundColor: "#0b0b0c",
-    padding: 16,
-  },
-  explanation: {
-    marginTop: 12,
-    borderRadius: 8,
-    borderLeft: "2px solid #f0c954",
-    backgroundColor: "rgba(240, 201, 84, 0.06)",
-    padding: "8px 12px",
-    fontSize: "0.78rem",
-    color: "#d1d5db",
-  },
-};
+function cleanDisplayText(value) {
+  if (!value) return "";
+  return String(value)
+    .replace(/\u00f9+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function normalizeProcessResponse(raw) {
+  const payload =
+    raw && typeof raw === "object" && raw.result && typeof raw.result === "object"
+      ? raw.result
+      : raw && typeof raw === "object"
+        ? raw
+        : {};
+
+  const storyRaw =
+    typeof payload.story === "string"
+      ? payload.story
+      : payload.story?.text ||
+        payload.reimagined_story ||
+        payload.narrative ||
+        "";
+
+  const quizSource = Array.isArray(payload.quiz)
+    ? payload.quiz
+    : Array.isArray(payload.questions)
+      ? payload.questions
+      : [];
+
+  const quiz = quizSource
+    .map((item, idx) => {
+      if (!item || typeof item !== "object") return null;
+      const options = Array.isArray(item.options)
+        ? item.options.map((opt) => cleanDisplayText(opt)).filter(Boolean)
+        : [];
+      return {
+        id: idx,
+        question: cleanDisplayText(item.question || item.prompt || ""),
+        options,
+        answer: cleanDisplayText(item.answer || item.correct_answer || ""),
+        explanation: cleanDisplayText(item.explanation || item.rationale || ""),
+      };
+    })
+    .filter((q) => q && q.question);
+
+  return {
+    story: cleanDisplayText(storyRaw),
+    quiz,
+    meta: {
+      language: raw?.language || payload?.language || "en-IN",
+      mode: raw?.mode || payload?.mode || "story_and_quiz",
+      sourceType: raw?.source?.type || payload?.source?.type || "text",
+    },
+  };
+}
+
+function resolveAudioUrl(narrateData) {
+  const candidate =
+    narrateData?.audio_url ||
+    narrateData?.url ||
+    (narrateData?.filename ? `/audio/${narrateData.filename}` : "");
+
+  if (!candidate) return "";
+  if (/^https?:\/\//i.test(candidate)) return candidate;
+  return `${API_BASE}${candidate.startsWith("/") ? "" : "/"}${candidate}`;
+}
 
 export default function App() {
-  const [mode, setMode] = useState("text"); // "text" | "file"
-  const [inputText, setInputText] = useState("");
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [dragActive, setDragActive] = useState(false);
+  const [inputMode, setInputMode] = useState("text"); // "text" | "file"
+  const [text, setText] = useState(SAMPLE_TEXT);
+  const [file, setFile] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [language, setLanguage] = useState("en-IN");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [result, setResult] = useState(null);
 
-  const [story, setStory] = useState("");
-  const [quiz, setQuiz] = useState([]);
-  const [answers, setAnswers] = useState({});
-  const [copied, setCopied] = useState(false);
-
-  const [languageCode, setLanguageCode] = useState("en-IN");
-  const [speaker, setSpeaker] = useState("shubh_en_narration");
+  const [selectedAnswers, setSelectedAnswers] = useState({});
   const [narrating, setNarrating] = useState(false);
   const [audioUrl, setAudioUrl] = useState("");
+  const [audioError, setAudioError] = useState("");
 
   const fileInputRef = useRef(null);
+  const audioRef = useRef(null);
 
-  const handleLoadSample = () => {
-    setMode("text");
-    setInputText(SAMPLE_TEXT);
-    setSelectedFile(null);
-    setError("");
-  };
+  const charCount = text.length;
 
-  const handleClear = () => {
-    setInputText("");
-    setSelectedFile(null);
-    setError("");
-  };
-
-  const handleFilePick = (file) => {
-    if (!file) return;
-    setSelectedFile(file);
-    setError("");
-  };
-
-  const handleDrop = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragActive(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) handleFilePick(file);
-  };
-
-  const handleSpeakerChange = (value) => {
-    const selected = SPEAKER_OPTIONS.find((opt) => opt.value === value);
-    if (selected) {
-      setSpeaker(selected.value);
-      setLanguageCode(selected.lang);
-    }
-  };
-
-  const handleProcess = async () => {
-    setError("");
-    setStory("");
-    setQuiz([]);
-    setAnswers({});
-    setAudioUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return "";
+  const scoreSummary = useMemo(() => {
+    const items = result?.quiz || [];
+    if (!items.length) return null;
+    let answered = 0;
+    let correct = 0;
+    items.forEach((q, idx) => {
+      const chosen = selectedAnswers[idx];
+      if (chosen !== undefined) {
+        answered += 1;
+        if (q.answer && chosen.toLowerCase() === q.answer.toLowerCase()) {
+          correct += 1;
+        }
+      }
     });
+    return { answered, correct, total: items.length };
+  }, [result, selectedAnswers]);
 
-    if (mode === "text" && !inputText.trim()) {
-      setError("Please paste some text or click Load Sample.");
+  useEffect(() => {
+    if (audioUrl && audioRef.current) {
+      audioRef.current.load();
+      audioRef.current.play().catch(() => {});
+    }
+  }, [audioUrl]);
+
+  function handleFileChange(nextFile) {
+    if (!nextFile) return;
+    setFile(nextFile);
+    setError("");
+  }
+
+  function handleDrop(e) {
+    e.preventDefault();
+    setIsDragging(false);
+    const dropped = e.dataTransfer?.files?.[0];
+    if (dropped) {
+      setInputMode("file");
+      handleFileChange(dropped);
+    }
+  }
+
+  async function handleProcess(e) {
+    e.preventDefault();
+    setError("");
+    setAudioError("");
+    setAudioUrl("");
+    setSelectedAnswers({});
+
+    if (inputMode === "text" && !text.trim()) {
+      setError("Please enter or paste some text before reimagining.");
       return;
     }
-    if (mode === "file" && !selectedFile) {
-      setError("Please drop or select a PDF, TXT, or MD file.");
+    if (inputMode === "file" && !file) {
+      setError("Please choose a PDF or text file to upload.");
       return;
     }
 
     setLoading(true);
     try {
       const formData = new FormData();
-      if (mode === "file" && selectedFile) {
-        formData.append("file", selectedFile);
+      if (inputMode === "file" && file) {
+        formData.append("file", file);
       } else {
-        formData.append("text", inputText.trim());
+        formData.append("text", text.trim());
       }
-      formData.append("language_code", languageCode);
+      formData.append("language", language);
+      formData.append("mode", "story_and_quiz");
 
-      const resp = await fetch(`${API_BASE}/process`, {
+      const res = await fetch(`${API_BASE}/process`, {
         method: "POST",
         body: formData,
       });
 
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
-        throw new Error(data.detail || `Server error (${resp.status})`);
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        throw new Error(`Invalid JSON from server (HTTP ${res.status}).`);
       }
 
-      const nextStory = data.story || data.reimagined_story || "";
-      setStory(nextStory);
-      setQuiz(Array.isArray(data.quiz) ? data.quiz : []);
+      if (!res.ok) {
+        throw new Error(
+          data?.detail || data?.message || `Server error (${res.status})`
+        );
+      }
+
+      const normalized = normalizeProcessResponse(data);
+      if (!normalized.story && normalized.quiz.length === 0) {
+        throw new Error("Server returned 200 OK, but story and quiz were empty.");
+      }
+
+      setResult(normalized);
     } catch (err) {
-      setError(err.message || "Failed to process content.");
+      setResult(null);
+      setError(err?.message || "Failed to fetch");
     } finally {
       setLoading(false);
     }
-  };
+  }
 
-  const handleCopy = async () => {
-    if (!story) return;
-    try {
-      await navigator.clipboard.writeText(story);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setError("Could not copy text to clipboard.");
-    }
-  };
-
-  const handleNarrate = async () => {
-    if (!story.trim()) return;
-    setError("");
+  async function handleNarrate() {
+    if (!result?.story) return;
+    setAudioError("");
     setNarrating(true);
-    setAudioUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return "";
-    });
-
     try {
-      const resp = await fetch(`${API_BASE}/narrate`, {
+      const res = await fetch(`${API_BASE}/narrate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          text: story,
-          language_code: languageCode,
-          speaker: speaker,
-          pace: 1.0,
+          text: result.story.slice(0, 2400),
+          language,
         }),
       });
 
-      if (!resp.ok) {
-        const errData = await resp.json().catch(() => ({}));
-        throw new Error(errData.detail || `TTS error (${resp.status})`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.detail || `Narration failed (${res.status})`);
       }
 
-      const blob = await resp.blob();
-      setAudioUrl(URL.createObjectURL(blob));
+      const resolved = resolveAudioUrl(data);
+      if (!resolved) {
+        throw new Error("No audio URL returned by /narrate.");
+      }
+      setAudioUrl(resolved);
     } catch (err) {
-      setError(err.message || "Failed to generate audio narration.");
+      setAudioError(err?.message || "Could not generate narration audio.");
     } finally {
       setNarrating(false);
     }
-  };
-
-  const handleSelectOption = (qIndex, option) => {
-    if (answers[qIndex] !== undefined) return;
-    setAnswers((prev) => ({ ...prev, [qIndex]: option }));
-  };
-
-  const score = quiz.reduce((acc, q, idx) => {
-    return acc + (answers[idx] === q.answer ? 1 : 0);
-  }, 0);
+  }
 
   return (
-    <div style={S.page}>
-      <header style={S.header}>
-        <h1 style={S.title}>
-          <span style={S.diamond}>◆</span>
-          <span>Ink n Lens</span>
-        </h1>
-        <p style={S.subtitle}>Stories Reimagined</p>
-      </header>
+    <div className="min-h-screen bg-[#09090b] text-zinc-100 selection:bg-amber-400/30 selection:text-amber-200">
+      <div className="mx-auto max-w-4xl px-4 py-10">
+        {/* Header */}
+        <header className="mb-8 text-center">
+          <div className="inline-flex items-center gap-2 text-3xl font-semibold tracking-tight text-white">
+            <span className="text-amber-400">✦</span>
+            <span>Ink n Lens</span>
+          </div>
+          <p className="mt-2 text-xs uppercase tracking-[0.28em] text-zinc-400">
+            Stories Reimagined
+          </p>
+        </header>
 
-      <main style={S.main}>
         {/* Input Card */}
-        <section style={S.card}>
-          <div style={{ ...S.rowBetween, marginBottom: 20 }}>
-            <div style={S.tabs}>
-              <button type="button" onClick={() => setMode("text")} style={S.tab(mode === "text")}>
+        <form
+          onSubmit={handleProcess}
+          className="rounded-2xl border border-zinc-800 bg-[#111114] p-6 shadow-2xl"
+        >
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex rounded-lg border border-zinc-800 bg-zinc-950 p-1">
+              <button
+                type="button"
+                onClick={() => setInputMode("text")}
+                className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition ${
+                  inputMode === "text"
+                    ? "border border-amber-400/60 bg-amber-400/10 text-amber-300"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
                 Paste Text
               </button>
-              <button type="button" onClick={() => setMode("file")} style={S.tab(mode === "file")}>
+              <button
+                type="button"
+                onClick={() => setInputMode("file")}
+                className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition ${
+                  inputMode === "file"
+                    ? "border border-amber-400/60 bg-amber-400/10 text-amber-300"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
                 Upload File
               </button>
             </div>
 
-            {mode === "text" && (
-              <button type="button" onClick={handleLoadSample} style={S.ghostBtn}>
+            {inputMode === "text" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setText(SAMPLE_TEXT);
+                  setError("");
+                }}
+                className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-zinc-500"
+              >
                 Load Sample
               </button>
             )}
           </div>
 
-          {mode === "text" ? (
+          {inputMode === "text" ? (
             <>
               <textarea
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
                 rows={6}
-                placeholder="Paste a passage, essay, or book chapter here..."
-                style={S.textarea}
+                placeholder="Paste a book excerpt, essay, or historical note..."
+                className="w-full rounded-xl border border-zinc-800 bg-black/70 p-4 text-sm leading-relaxed text-zinc-100 placeholder-zinc-500 focus:border-amber-400 focus:outline-none"
               />
-              <div style={{ ...S.rowBetween, marginTop: 10, fontSize: "0.75rem", color: "#6b7280" }}>
-                <span>{inputText.length} characters</span>
-                {inputText && (
-                  <button
-                    type="button"
-                    onClick={handleClear}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      color: "#9ca3af",
-                      textDecoration: "underline",
-                      cursor: "pointer",
-                      fontSize: "0.75rem",
-                    }}
-                  >
-                    Clear
-                  </button>
-                )}
+              <div className="mt-2 flex items-center justify-between text-xs text-zinc-400">
+                <span>{charCount} characters</span>
+                <button
+                  type="button"
+                  onClick={() => setText("")}
+                  className="underline hover:text-zinc-200"
+                >
+                  Clear
+                </button>
               </div>
             </>
           ) : (
             <div
               onDragOver={(e) => {
                 e.preventDefault();
-                setDragActive(true);
+                setIsDragging(true);
               }}
-              onDragLeave={() => setDragActive(false)}
+              onDragLeave={() => setIsDragging(false)}
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
-              style={S.dropzone(dragActive)}
+              className={`cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition ${
+                isDragging
+                  ? "border-amber-400 bg-amber-400/10"
+                  : "border-zinc-700 bg-black/50 hover:border-zinc-500"
+              }`}
             >
               <input
                 ref={fileInputRef}
                 type="file"
                 accept=".pdf,.txt,.md"
-                onChange={(e) => handleFilePick(e.target.files?.[0])}
-                style={{ display: "none" }}
+                className="hidden"
+                onChange={(e) => handleFileChange(e.target.files?.[0])}
               />
-              <div style={{ color: "#f0c954", fontSize: "1.3rem", marginBottom: 10 }}>✦</div>
-              <p style={{ margin: 0, fontSize: "0.9rem", fontWeight: 500, color: "#e5e7eb" }}>
-                Drop your PDF or TXT file here, or click to browse
+              <p className="text-sm font-medium text-zinc-200">
+                {file
+                  ? `Selected: ${file.name} (${Math.round(file.size / 1024)} KB)`
+                  : "Drag & drop a PDF or text file here, or click to browse"}
               </p>
-              <p style={{ margin: "6px 0 0", fontSize: "0.75rem", color: "#6b7280" }}>
-                Supports .pdf, .txt, and .md
+              <p className="mt-1 text-xs text-zinc-500">
+                Supports PDF, TXT, and Markdown
               </p>
-              {selectedFile && (
-                <div style={S.filePill}>
-                  <span>📄</span>
-                  <span>{selectedFile.name}</span>
-                </div>
-              )}
             </div>
           )}
 
-          <div style={{ ...S.rowBetween, marginTop: 20 }}>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
             <select
-              value={speaker}
-              onChange={(e) => handleSpeakerChange(e.target.value)}
-              aria-label="Select story language and voice"
-              style={S.select}
+              value={language}
+              onChange={(e) => setLanguage(e.target.value)}
+              aria-label="Language and voice"
+              className="rounded-lg border border-amber-400/50 bg-zinc-950 px-3.5 py-2.5 text-sm text-amber-200 focus:border-amber-400 focus:outline-none"
             >
-              {SPEAKER_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value} style={{ backgroundColor: "#141417", color: "#ffffff" }}>
-                  {opt.label}
+              {LANGUAGES.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.label}
                 </option>
               ))}
             </select>
 
             <button
-              type="button"
-              onClick={handleProcess}
+              type="submit"
               disabled={loading}
-              style={{ ...S.primaryBtn, opacity: loading ? 0.6 : 1 }}
+              className="rounded-lg bg-amber-400 px-6 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading ? "Reimagining..." : "Reimagine Story"}
             </button>
           </div>
-        </section>
+        </form>
 
         {/* Error Banner */}
-        {error && <div style={S.errorBanner}>{error}</div>}
+        {error && (
+          <div className="mt-5 rounded-xl border border-red-800/80 bg-red-950/60 px-4 py-3 text-sm text-red-200">
+            {error}
+          </div>
+        )}
 
-        {/* Reimagined Story Card */}
-        {story && (
-          <section style={S.cardGold}>
-            <div style={S.rowBetween}>
-              <h2 style={S.sectionTitle}>Reimagined Story</h2>
-
-              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                <select
-                  value={speaker}
-                  onChange={(e) => handleSpeakerChange(e.target.value)}
-                  aria-label="Select narration voice"
-                  style={S.select}
-                >
-                  {SPEAKER_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value} style={{ backgroundColor: "#141417", color: "#ffffff" }}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-
-                <button type="button" onClick={handleCopy} style={S.ghostBtn}>
-                  {copied ? "Copied!" : "Copy"}
-                </button>
+        {/* Output Section */}
+        {result && (
+          <section className="mt-8 space-y-6">
+            {/* Reimagined Story */}
+            <div className="rounded-2xl border border-zinc-800 bg-[#111114] p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold text-amber-300">
+                    Reimagined Story
+                  </h2>
+                  <p className="text-xs text-zinc-400">
+                    Language: {result.meta.language} · Mode: {result.meta.mode}
+                  </p>
+                </div>
 
                 <button
                   type="button"
                   onClick={handleNarrate}
-                  disabled={narrating}
-                  style={{ ...S.goldOutlineBtn, opacity: narrating ? 0.6 : 1 }}
+                  disabled={narrating || !result.story}
+                  className="rounded-lg border border-amber-400/60 bg-amber-400/10 px-4 py-2 text-sm font-medium text-amber-200 transition hover:bg-amber-400/20 disabled:opacity-50"
                 >
-                  {narrating ? "Generating..." : "Narrate (Bulbul)"}
+                  {narrating ? "Generating Audio..." : "Narrate with Bulbul"}
                 </button>
               </div>
+
+              <p className="whitespace-pre-line text-sm leading-7 text-zinc-200">
+                {result.story}
+              </p>
+
+              {audioError && (
+                <p className="mt-3 text-xs text-red-300">{audioError}</p>
+              )}
+
+              {audioUrl && (
+                <div className="mt-4 rounded-xl border border-zinc-800 bg-black/60 p-3">
+                  <audio
+                    ref={audioRef}
+                    controls
+                    src={audioUrl}
+                    className="w-full"
+                  />
+                </div>
+              )}
             </div>
 
-            <p style={S.storyText}>{story}</p>
+            {/* Active-Recall Quiz */}
+            {result.quiz.length > 0 && (
+              <div className="rounded-2xl border border-zinc-800 bg-[#111114] p-6">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-semibold text-amber-300">
+                    Active-Recall Quiz
+                  </h2>
+                  {scoreSummary && (
+                    <span className="rounded-full border border-zinc-700 bg-zinc-900 px-3 py-1 text-xs text-zinc-300">
+                      Score: {scoreSummary.correct} / {scoreSummary.total} (
+                      {scoreSummary.answered} answered)
+                    </span>
+                  )}
+                </div>
 
-            {audioUrl && (
-              <div style={{ marginTop: 24, paddingTop: 18, borderTop: "1px solid #26262a" }}>
-                <p style={{ fontSize: "0.65rem", textTransform: "uppercase", letterSpacing: "0.22em", color: "#f0c954", margin: "0 0 8px" }}>
-                  Bulbul TTS Narration
-                </p>
-                <audio controls autoPlay src={audioUrl} style={{ width: "100%", height: 40 }} />
+                <div className="space-y-5">
+                  {result.quiz.map((q, qIdx) => {
+                    const chosen = selectedAnswers[qIdx];
+                    const hasAnswered = chosen !== undefined;
+                    const isCorrect =
+                      hasAnswered &&
+                      q.answer &&
+                      chosen.toLowerCase() === q.answer.toLowerCase();
+
+                    return (
+                      <div
+                        key={q.id}
+                        className="rounded-xl border border-zinc-800/90 bg-black/50 p-4"
+                      >
+                        <p className="text-sm font-medium text-zinc-100">
+                          {qIdx + 1}. {q.question}
+                        </p>
+
+                        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                          {q.options.map((opt) => {
+                            const isSelected = chosen === opt;
+                            const isRightOption =
+                              q.answer &&
+                              opt.toLowerCase() === q.answer.toLowerCase();
+
+                            let style =
+                              "border-zinc-800 bg-zinc-900/80 text-zinc-200 hover:border-zinc-600";
+                            if (hasAnswered) {
+                              if (isRightOption) {
+                                style =
+                                  "border-emerald-500/70 bg-emerald-950/50 text-emerald-200";
+                              } else if (isSelected) {
+                                style =
+                                  "border-rose-500/70 bg-rose-950/50 text-rose-200";
+                              }
+                            }
+
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedAnswers((prev) => ({
+                                    ...prev,
+                                    [qIdx]: opt,
+                                  }))
+                                }
+                                className={`rounded-lg border px-3.5 py-2.5 text-left text-xs transition ${style}`}
+                              >
+                                {opt}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {hasAnswered && (
+                          <div className="mt-3 rounded-lg border border-zinc-800 bg-zinc-950/90 p-3 text-xs text-zinc-300">
+                            <span
+                              className={
+                                isCorrect
+                                  ? "font-semibold text-emerald-400"
+                                  : "font-semibold text-amber-300"
+                              }
+                            >
+                              {isCorrect ? "Correct!" : `Answer: ${q.answer}`}
+                            </span>
+                            {q.explanation && (
+                              <p className="mt-1 text-zinc-400">
+                                {q.explanation}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </section>
         )}
-
-        {/* Active-Recall Quiz Card */}
-        {quiz.length > 0 && (
-          <section style={S.card}>
-            <div style={{ ...S.rowBetween, marginBottom: 20 }}>
-              <h2 style={S.sectionTitle}>Active-Recall Quiz</h2>
-              <span style={S.scorePill}>
-                Score: {score} / {quiz.length}
-              </span>
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              {quiz.map((q, qIdx) => {
-                const chosen = answers[qIdx];
-                const isAnswered = chosen !== undefined;
-
-                return (
-                  <div key={qIdx} style={S.quizCard}>
-                    <p style={{ margin: "0 0 12px", fontSize: "0.9rem", fontWeight: 500, color: "#f3f4f6" }}>
-                      {qIdx + 1}. {q.question}
-                    </p>
-
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      {(q.options || []).map((opt, oIdx) => {
-                        const isCorrect = opt === q.answer;
-                        const isChosen = opt === chosen;
-
-                        let borderColor = "#26262a";
-                        let bgColor = "#141417";
-                        let textColor = "#e5e7eb";
-
-                        if (isAnswered) {
-                          if (isCorrect) {
-                            borderColor = "#10b981";
-                            bgColor = "rgba(6, 78, 59, 0.45)";
-                            textColor = "#a7f3d0";
-                          } else if (isChosen && !isCorrect) {
-                            borderColor = "#ef4444";
-                            bgColor = "rgba(127, 29, 29, 0.45)";
-                            textColor = "#fecaca";
-                          } else {
-                            borderColor = "#1f1f23";
-                            bgColor = "#101012";
-                            textColor = "#6b7280";
-                          }
-                        }
-
-                        return (
-                          <button
-                            key={oIdx}
-                            type="button"
-                            onClick={() => handleSelectOption(qIdx, opt)}
-                            disabled={isAnswered}
-                            style={{
-                              width: "100%",
-                              textAlign: "left",
-                              borderRadius: 8,
-                              border: `1px solid ${borderColor}`,
-                              backgroundColor: bgColor,
-                              color: textColor,
-                              padding: "10px 14px",
-                              fontSize: "0.8rem",
-                              cursor: isAnswered ? "default" : "pointer",
-                            }}
-                          >
-                            {opt}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {isAnswered && q.explanation && (
-                      <div style={S.explanation}>{q.explanation}</div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
-      </main>
+      </div>
     </div>
   );
 }
