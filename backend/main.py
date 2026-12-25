@@ -57,6 +57,34 @@ async def _maybe_await(fn: Any, *args: Any, **kwargs: Any) -> Any:
     return await res if inspect.isawaitable(res) else res
 
 
+async def _call_with_signature_fallback(
+    fn: Any,
+    candidates: list[tuple[tuple[Any, ...], dict[str, Any]]],
+) -> Any:
+    last_type_err: Optional[TypeError] = None
+    for args, kwargs in candidates:
+        try:
+            return await _maybe_await(fn, *args, **kwargs)
+        except TypeError as exc:
+            last_type_err = exc
+    if last_type_err is not None:
+        raise last_type_err
+    return await _maybe_await(fn)
+
+
+def _supports_kwarg(fn: Any, name: str) -> bool:
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    for param in sig.parameters.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+        if param.name == name:
+            return True
+    return False
+
+
 class NarrateRequest(BaseModel):
     text: str = Field(..., min_length=1)
     language: str = Field(default="en-IN")
@@ -92,19 +120,26 @@ async def process_content(
 
         if file is not None:
             raw_bytes = await file.read()
+            filename = file.filename or "upload.bin"
+            content_type = file.content_type or "application/octet-stream"
             file_meta = {
-                "filename": file.filename,
-                "content_type": file.content_type,
+                "filename": filename,
+                "content_type": content_type,
                 "size_bytes": len(raw_bytes),
             }
             extract_fn = getattr(sarvam_any, "extract_document_text", None)
             if callable(extract_fn):
-                doc_text = await _maybe_await(
+                doc_text = await _call_with_signature_fallback(
                     extract_fn,
-                    file_bytes=raw_bytes,
-                    filename=file.filename or "upload.bin",
+                    [
+                        ((), {"file_bytes": raw_bytes, "filename": filename}),
+                        ((), {"raw_bytes": raw_bytes, "filename": filename, "content_type": content_type}),
+                        ((raw_bytes, filename), {}),
+                        ((raw_bytes,), {}),
+                    ],
                 )
-                extracted_text = f"{extracted_text}\n\n{doc_text}".strip()
+                if doc_text:
+                    extracted_text = f"{extracted_text}\n\n{doc_text}".strip()
             elif not extracted_text:
                 extracted_text = raw_bytes.decode("utf-8", errors="ignore").strip()
 
@@ -116,12 +151,21 @@ async def process_content(
 
         reimagine_fn = getattr(sarvam_any, "reimagine_story", None)
         if callable(reimagine_fn):
-            result = await _maybe_await(
-                reimagine_fn,
-                extracted_text,
-                language=language,
-                mode=mode,
-            )
+            # Inspect signature first so we only pass supported kwargs, with TypeError fallback
+            preferred_kwargs: dict[str, Any] = {}
+            if _supports_kwarg(reimagine_fn, "language"):
+                preferred_kwargs["language"] = language
+            if _supports_kwarg(reimagine_fn, "mode"):
+                preferred_kwargs["mode"] = mode
+
+            candidates: list[tuple[tuple[Any, ...], dict[str, Any]]] = [
+                ((extracted_text,), preferred_kwargs),
+                ((extracted_text,), {"language": language, "mode": mode}),
+                ((extracted_text,), {"mode": mode}),
+                ((extracted_text, mode), {}),
+                ((extracted_text,), {}),
+            ]
+            result = await _call_with_signature_fallback(reimagine_fn, candidates)
         else:
             result = {
                 "story": extracted_text[:1500],
@@ -166,12 +210,21 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
                 detail="No narration method found on SarvamClient.",
             )
 
-        audio_info = await _maybe_await(
+        audio_info = await _call_with_signature_fallback(
             narrate_fn,
-            cleaned_text,
-            language=req.language,
-            speaker=req.speaker,
-            output_path=out_path,
+            [
+                (
+                    (cleaned_text,),
+                    {
+                        "language": req.language,
+                        "speaker": req.speaker,
+                        "output_path": out_path,
+                    },
+                ),
+                ((cleaned_text,), {"language": req.language, "output_path": out_path}),
+                ((cleaned_text, req.language), {}),
+                ((cleaned_text,), {}),
+            ],
         )
 
         return {
