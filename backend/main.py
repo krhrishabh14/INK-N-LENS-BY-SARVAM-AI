@@ -31,7 +31,7 @@ AUDIO_DIR.mkdir(exist_ok=True)
 class NarrateRequest(BaseModel):
     text: str
     language_code: str = "en-IN"
-    speaker: str = "anushka"
+    speaker: str = "shubh_en_narration"
     pace: float = 1.0
 
 

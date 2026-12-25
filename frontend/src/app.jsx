@@ -1,111 +1,98 @@
-import React, { useState, useRef } from 'react';
-import './index.css';
+import { useState, useRef } from "react";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+const API_BASE = "http://127.0.0.1:8000";
 
-const LANGUAGES = [
-  { code: 'en-IN', label: 'English (India)' },
-  { code: 'hi-IN', label: 'Hindi' },
-  { code: 'bn-IN', label: 'Bengali' },
-  { code: 'ta-IN', label: 'Tamil' },
-  { code: 'te-IN', label: 'Telugu' },
-  { code: 'mr-IN', label: 'Marathi' },
+const SAMPLE_TEXT =
+  "Lost City of Time: A rogue archaeologist discovers a forgotten map to a city that exists outside time. But to unlock its secrets and locate the treasure buried within, they must face a brutal international syndicate and an ancient curse.";
+
+const PROCESSING_STEPS = [
+  "Extracting key narrative beats...",
+  "Reimagining story with Sarvam 105B...",
+  "Generating active-recall quiz...",
 ];
 
-const SPEAKERS = [
-  { id: 'anushka', label: 'Anushka' },
-  { id: 'abhilash', label: 'Abhilash' },
-  { id: 'manisha', label: 'Manisha' },
-  { id: 'vidya', label: 'Vidya' },
-  { id: 'arya', label: 'Arya' },
-  { id: 'karun', label: 'Karun' },
-];
-
-function cleanStoryText(raw) {
-  if (!raw) return '';
-  return raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-}
+const stripAudioTags = (text) =>
+  (text || "")
+    .replace(/<\/?(happy|sad|angry|fear|confused|whisper|shout)>/gi, "")
+    .replace(/\[(LAUGH|CRY|SIGH|COUGH)\]/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 
 export default function App() {
-  const [inputMode, setInputMode] = useState('paste'); // 'paste' | 'upload'
-  const [text, setText] = useState('');
+  const [activeTab, setActiveTab] = useState("paste");
+  const [text, setText] = useState("");
   const [file, setFile] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
 
-  const [processing, setProcessing] = useState(false);
-  const [stageIndex, setStageIndex] = useState(0);
-  const [error, setError] = useState('');
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [statusText, setStatusText] = useState("");
+  const [error, setError] = useState("");
 
-  const [story, setStory] = useState('');
+  const [story, setStory] = useState("");
   const [quiz, setQuiz] = useState([]);
-  const [revealedCards, setRevealedCards] = useState({});
+  const [answers, setAnswers] = useState({});
   const [copied, setCopied] = useState(false);
 
-  // Bulbul TTS state
-  const [languageCode, setLanguageCode] = useState('en-IN');
-  const [speaker, setSpeaker] = useState('anushka');
-  const [pace, setPace] = useState(1.0);
-  const [narrating, setNarrating] = useState(false);
-  const [audioUrl, setAudioUrl] = useState('');
-  const [playbackRate, setPlaybackRate] = useState(1.0);
-  const audioRef = useRef(null);
+  const [isNarrating, setIsNarrating] = useState(false);
+  const [audioUrl, setAudioUrl] = useState("");
+
   const fileInputRef = useRef(null);
 
-  const stages = [
-    'Extracting text & structure...',
-    'Reimagining narrative with Sarvam 105B...',
-    'Generating active-recall quiz...',
-  ];
-
-  const handleFileSelect = (selectedFile) => {
-    if (!selectedFile) return;
-    const valid = /\.(txt|pdf)$/i.test(selectedFile.name);
-    if (!valid) {
-      setError('Please upload a .txt or .pdf file.');
-      return;
-    }
-    setError('');
-    setFile(selectedFile);
+  const handleClear = () => {
+    setText("");
+    setFile(null);
+    setError("");
+    setStory("");
+    setQuiz([]);
+    setAnswers({});
+    setAudioUrl("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
     setIsDragging(false);
     const dropped = e.dataTransfer.files?.[0];
-    handleFileSelect(dropped);
+    if (dropped) {
+      setFile(dropped);
+      setError("");
+    }
   };
 
   const handleProcess = async () => {
-    setError('');
-    if (inputMode === 'paste' && !text.trim()) {
-      setError('Paste a passage or switch to Upload File.');
-      return;
-    }
-    if (inputMode === 'upload' && !file) {
-      setError('Select or drop a .txt / .pdf file first.');
-      return;
-    }
-
-    setProcessing(true);
-    setStory('');
+    setError("");
+    setStory("");
     setQuiz([]);
-    setRevealedCards({});
-    setAudioUrl('');
-    setStageIndex(0);
+    setAnswers({});
+    setAudioUrl("");
 
-    const timer1 = setTimeout(() => setStageIndex(1), 1200);
-    const timer2 = setTimeout(() => setStageIndex(2), 3200);
+    if (activeTab === "paste" && !text.trim()) {
+      setError("Please paste some text or load the sample first.");
+      return;
+    }
+    if (activeTab === "upload" && !file) {
+      setError("Please upload a PDF or text file to continue.");
+      return;
+    }
+
+    setIsProcessing(true);
+    let stepIndex = 0;
+    setStatusText(PROCESSING_STEPS[0]);
+    const stepTimer = setInterval(() => {
+      stepIndex = Math.min(stepIndex + 1, PROCESSING_STEPS.length - 1);
+      setStatusText(PROCESSING_STEPS[stepIndex]);
+    }, 1800);
 
     try {
       const formData = new FormData();
-      if (inputMode === 'upload' && file) {
-        formData.append('file', file);
+      if (activeTab === "paste") {
+        formData.append("text", text.trim());
       } else {
-        formData.append('text', text);
+        formData.append("file", file);
       }
 
       const res = await fetch(`${API_BASE}/process`, {
-        method: 'POST',
+        method: "POST",
         body: formData,
       });
 
@@ -115,312 +102,261 @@ export default function App() {
       }
 
       const data = await res.json();
-      setStory(cleanStoryText(data.story || data.narrative || ''));
+      setStory(data.reimagined_story || data.story || "");
       setQuiz(Array.isArray(data.quiz) ? data.quiz : []);
     } catch (err) {
-      setError(err.message || 'Failed to process input.');
+      setError(err.message || "Failed to connect to the backend.");
     } finally {
-      clearTimeout(timer1);
-      clearTimeout(timer2);
-      setProcessing(false);
+      clearInterval(stepTimer);
+      setIsProcessing(false);
+      setStatusText("");
     }
   };
 
   const handleNarrate = async () => {
     if (!story) return;
-    setError('');
-    setNarrating(true);
-    setAudioUrl('');
-
+    setIsNarrating(true);
+    setError("");
     try {
       const res = await fetch(`${API_BASE}/narrate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: story,
-          language_code: languageCode,
-          speaker,
-          pace: Number(pace),
-        }),
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: story }),
       });
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || `Narration failed (${res.status})`);
+        throw new Error(errData.detail || `Narration error (${res.status})`);
       }
 
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      setAudioUrl(url);
+      const contentType = res.headers.get("content-type") || "";
+      if (contentType.includes("application/json")) {
+        const data = await res.json();
+        const url = data.audio_url || data.url;
+        setAudioUrl(url?.startsWith("http") ? url : `${API_BASE}${url}`);
+      } else {
+        const blob = await res.blob();
+        setAudioUrl(URL.createObjectURL(blob));
+      }
     } catch (err) {
-      setError(err.message || 'Failed to generate audio.');
+      setError(err.message || "Could not generate narration audio.");
     } finally {
-      setNarrating(false);
+      setIsNarrating(false);
     }
   };
 
   const handleCopyStory = async () => {
-    if (!story) return;
-    await navigator.clipboard.writeText(story);
+    await navigator.clipboard.writeText(stripAudioTags(story));
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };
 
-  const toggleCard = (idx) => {
-    setRevealedCards((prev) => ({ ...prev, [idx]: !prev[idx] }));
+  const handleSelectOption = (qIdx, option) => {
+    if (answers[qIdx] !== undefined) return;
+    setAnswers((prev) => ({ ...prev, [qIdx]: option }));
   };
 
-  const changeSpeed = (rate) => {
-    setPlaybackRate(rate);
-    if (audioRef.current) {
-      audioRef.current.playbackRate = rate;
-    }
-  };
+  const score = quiz.reduce((acc, q, idx) => {
+    const correct = q.answer ?? q.correct_answer;
+    return acc + (answers[idx] === correct ? 1 : 0);
+  }, 0);
 
   return (
     <div className="app-shell">
       <header className="brand-header">
         <div className="brand-title-row">
-          <span className="brand-mark" aria-hidden="true" />
+          <span className="brand-diamond" aria-hidden="true" />
           <h1 className="brand-title">Ink n Lens</h1>
         </div>
-        <p className="brand-tagline">stories reimagined</p>
+        <p className="brand-subtitle">Stories Reimagined</p>
       </header>
 
-      <main className="container">
-        {/* Input Card */}
-        <section className="card">
-          <div className="tab-row" role="tablist">
+      <main className="card">
+        <div className="tabs-row">
+          <div className="segmented-tabs" role="tablist">
             <button
               role="tab"
-              aria-selected={inputMode === 'paste'}
-              className={`tab-btn ${inputMode === 'paste' ? 'active' : ''}`}
-              onClick={() => setInputMode('paste')}
+              aria-selected={activeTab === "paste"}
+              className={`tab-btn ${activeTab === "paste" ? "active" : ""}`}
+              onClick={() => setActiveTab("paste")}
             >
               Paste Text
             </button>
             <button
               role="tab"
-              aria-selected={inputMode === 'upload'}
-              className={`tab-btn ${inputMode === 'upload' ? 'active' : ''}`}
-              onClick={() => setInputMode('upload')}
+              aria-selected={activeTab === "upload"}
+              className={`tab-btn ${activeTab === "upload" ? "active" : ""}`}
+              onClick={() => setActiveTab("upload")}
             >
               Upload File
             </button>
           </div>
 
-          {inputMode === 'paste' ? (
-            <div className="input-group">
-              <textarea
-                className="text-input"
-                rows={7}
-                placeholder="Paste a book chapter, essay, or dense passage here..."
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-              />
-              <div className="meta-row">
-                <span className="muted-text">{text.length.toLocaleString()} characters</span>
-                {text && (
-                  <button className="ghost-link" onClick={() => setText('')}>
-                    Clear
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div
-              className={`dropzone ${isDragging ? 'dragging' : ''}`}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragging(true);
-              }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
-              onClick={() => fileInputRef.current?.click()}
+          {activeTab === "paste" && (
+            <button
+              type="button"
+              className="ghost-chip"
+              onClick={() => setText(SAMPLE_TEXT)}
             >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".txt,.pdf"
-                hidden
-                onChange={(e) => handleFileSelect(e.target.files?.[0])}
-              />
-              {file ? (
-                <div className="file-badge">
-                  <span className="file-name">{file.name}</span>
-                  <span className="muted-text">
-                    {(file.size / 1024).toFixed(1)} KB
-                  </span>
-                </div>
-              ) : (
-                <>
-                  <p className="dropzone-title">Drop your .txt or .pdf here</p>
-                  <p className="muted-text">or click to browse from your device</p>
-                </>
+              Load Sample
+            </button>
+          )}
+        </div>
+
+        {activeTab === "paste" ? (
+          <>
+            <textarea
+              className="story-textarea"
+              placeholder="Paste a book excerpt, essay, or story concept here..."
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <div className="input-meta">
+              <span>{text.length} characters</span>
+              {(text || story) && (
+                <button
+                  type="button"
+                  className="text-link-btn"
+                  onClick={handleClear}
+                >
+                  Clear
+                </button>
               )}
             </div>
-          )}
+          </>
+        ) : (
+          <div
+            className={`dropzone ${isDragging ? "dragging" : ""}`}
+            onClick={() => fileInputRef.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.txt,.md"
+              hidden
+              onChange={(e) => setFile(e.target.files?.[0] || null)}
+            />
+            <div className="dropzone-icon">✦</div>
+            <p className="dropzone-title">
+              Drop your PDF or TXT file here, or click to browse
+            </p>
+            <p className="dropzone-hint">Supports .pdf, .txt, and .md</p>
+            {file && <div className="file-pill">📄 {file.name}</div>}
+          </div>
+        )}
 
-          {error && <div className="error-banner">{error}</div>}
-
-          <div className="action-row">
-            <button
-              className="btn-gold"
-              onClick={handleProcess}
-              disabled={processing}
-            >
-              {processing ? 'Processing...' : 'Reimagine Story & Quiz'}
-            </button>
+        <div className="actions-row">
+          <div className="status-indicator" aria-live="polite">
+            {isProcessing && (
+              <>
+                <span className="pulse-dot" />
+                <span>{statusText}</span>
+              </>
+            )}
           </div>
 
-          {processing && (
-            <div className="stage-indicator">
-              <span className="pulse-dot" />
-              <span>{stages[stageIndex]}</span>
+          <button
+            type="button"
+            className="btn-gold"
+            disabled={isProcessing}
+            onClick={handleProcess}
+          >
+            {isProcessing ? "Processing..." : "Reimagine Story"}
+          </button>
+        </div>
+      </main>
+
+      {error && <div className="error-banner fade-in">{error}</div>}
+
+      {story && (
+        <section className="card card-accent fade-in">
+          <div className="section-header">
+            <h2 className="section-title">Reimagined Story</h2>
+            <div className="section-actions">
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={handleCopyStory}
+              >
+                {copied ? "Copied ✓" : "Copy"}
+              </button>
+              <button
+                type="button"
+                className="btn-outline"
+                disabled={isNarrating}
+                onClick={handleNarrate}
+              >
+                {isNarrating ? "Generating Audio..." : "Narrate (Bulbul)"}
+              </button>
+            </div>
+          </div>
+
+          <div className="story-body">{stripAudioTags(story)}</div>
+
+          {audioUrl && (
+            <div className="audio-player-wrap fade-in">
+              <span className="audio-label">Bulbul TTS Narration</span>
+              <audio controls autoPlay src={audioUrl} />
             </div>
           )}
         </section>
+      )}
 
-        {/* Story & Narration Card */}
-        {story && (
-          <section className="card">
-            <div className="card-header">
-              <h2 className="section-heading">Cinematic Narrative</h2>
-              <button className="ghost-btn" onClick={handleCopyStory}>
-                {copied ? 'Copied' : 'Copy'}
-              </button>
-            </div>
+      {quiz.length > 0 && (
+        <section className="card fade-in">
+          <div className="section-header">
+            <h2 className="section-title">Active-Recall Quiz</h2>
+            <span className="quiz-score-pill">
+              Score: {score} / {quiz.length}
+            </span>
+          </div>
 
-            <article className="story-body">
-              {story.split('\n').filter(Boolean).map((para, i) => (
-                <p key={i}>{para}</p>
-              ))}
-            </article>
+          <div className="quiz-list">
+            {quiz.map((q, qIdx) => {
+              const selected = answers[qIdx];
+              const correct = q.answer ?? q.correct_answer;
+              const isAnswered = selected !== undefined;
 
-            {/* Bulbul TTS Controls */}
-            <div className="narration-panel">
-              <h3 className="sub-heading">Bulbul Narration Controls</h3>
-              <div className="controls-grid">
-                <label className="control-field">
-                  <span>Language</span>
-                  <select
-                    value={languageCode}
-                    onChange={(e) => setLanguageCode(e.target.value)}
-                  >
-                    {LANGUAGES.map((l) => (
-                      <option key={l.code} value={l.code}>
-                        {l.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="control-field">
-                  <span>Speaker</span>
-                  <select
-                    value={speaker}
-                    onChange={(e) => setSpeaker(e.target.value)}
-                  >
-                    {SPEAKERS.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="control-field">
-                  <span>Pace ({Number(pace).toFixed(1)}x)</span>
-                  <input
-                    type="range"
-                    min="0.7"
-                    max="1.5"
-                    step="0.1"
-                    value={pace}
-                    onChange={(e) => setPace(e.target.value)}
-                  />
-                </label>
-              </div>
-
-              <button
-                className="btn-outline-gold"
-                onClick={handleNarrate}
-                disabled={narrating}
-              >
-                {narrating ? 'Generating Narration...' : 'Generate Audio (.wav)'}
-              </button>
-
-              {audioUrl && (
-                <div className="audio-bar">
-                  <audio
-                    ref={audioRef}
-                    controls
-                    src={audioUrl}
-                    className="native-audio"
-                    onLoadedMetadata={() => {
-                      if (audioRef.current) {
-                        audioRef.current.playbackRate = playbackRate;
+              return (
+                <article className="quiz-card" key={qIdx}>
+                  <p className="quiz-question">
+                    {qIdx + 1}. {q.question}
+                  </p>
+                  <div className="quiz-options">
+                    {(q.options || []).map((opt, oIdx) => {
+                      let stateClass = "";
+                      if (isAnswered) {
+                        if (opt === correct) stateClass = "correct";
+                        else if (opt === selected) stateClass = "incorrect";
                       }
-                    }}
-                  />
-                  <div className="speed-pills">
-                    {[0.75, 1, 1.25, 1.5].map((rate) => (
-                      <button
-                        key={rate}
-                        className={`pill-btn ${playbackRate === rate ? 'active' : ''}`}
-                        onClick={() => changeSpeed(rate)}
-                      >
-                        {rate}x
-                      </button>
-                    ))}
+                      return (
+                        <button
+                          key={oIdx}
+                          type="button"
+                          disabled={isAnswered}
+                          className={`quiz-option ${stateClass}`}
+                          onClick={() => handleSelectOption(qIdx, opt)}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
                   </div>
-                </div>
-              )}
-            </div>
-          </section>
-        )}
-
-        {/* Interactive Quiz Cards */}
-        {quiz.length > 0 && (
-          <section className="card">
-            <h2 className="section-heading">Active-Recall Quiz</h2>
-            <p className="muted-text quiz-hint">Click any card to reveal the answer.</p>
-            <div className="quiz-grid">
-              {quiz.map((item, idx) => {
-                const isOpen = !!revealedCards[idx];
-                const question =
-                  typeof item === 'string' ? item : item.question || item.q;
-                const answer =
-                  typeof item === 'string' ? 'Review the narrative above.' : item.answer || item.a;
-
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    className={`quiz-card ${isOpen ? 'revealed' : ''}`}
-                    onClick={() => toggleCard(idx)}
-                    aria-expanded={isOpen}
-                  >
-                    <div className="quiz-card-top">
-                      <span className="quiz-index">0{idx + 1}</span>
-                      <span className="quiz-toggle-label">
-                        {isOpen ? 'Hide answer' : 'Reveal answer'}
-                      </span>
-                    </div>
-                    <p className="quiz-question">{question}</p>
-                    {isOpen && (
-                      <div className="quiz-answer">
-                        <span className="answer-label">Answer</span>
-                        <p>{answer}</p>
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        )}
-      </main>
+                  {isAnswered && q.explanation && (
+                    <div className="quiz-explanation">{q.explanation}</div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

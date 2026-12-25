@@ -18,6 +18,12 @@ MAX_TTS_CHARS = 490  # Safe margin under the 500-char bulbul:v4-pro limit (tags 
 MAX_TTS_SEGMENTS = 10  # Well below bulbul:v4-pro's 24-segment limit per request
 
 
+def _clean_llm_output(text: str) -> str:
+  """Removes any <think>...</think> reasoning blocks if present."""
+  text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+  return text.strip()
+
+
 def _split_text_for_bulbul(
     text: str,
     max_len: int = MAX_TTS_CHARS,
@@ -125,21 +131,21 @@ class SarvamClient:
         Calls Sarvam 105B to rewrite dense text into a cinematic summary + 3 recall quiz questions.
         """
     prompt = (
-            "You are Ink n Lens. Convert the following passage into:\n"
-            "1. A crisp, cinematic short-form narrative (150-250 words) written for dramatic voice narration.\n"
-            "   You may sprinkle ONLY these exact Bulbul v4 Pro tags where they naturally fit the story:\n"
-            "   - Emotion tags (place before a sentence, close with </tag> when returning to normal): <happy>, <sad>, <angry>, <fear>, <confused>, <whisper>, <shout>\n"
-            "   - Sound tags (place at a pause, never close): [LAUGH], [CRY], [SIGH], [COUGH]\n"
-            "   Use at most one emotion tag and one sound tag per sentence. Do NOT use any other tags or Markdown.\n"
-            "2. Exactly 3 active-recall quiz questions with short answers.\n\n"
-            "Output ONLY the narrative and the 3 quiz questions. Do not include word counts or reasoning.\n\n"
-            f"Passage:\n{text}"
-        )
+        "You are Ink n Lens. Convert the passage below into:\n"
+        "1. A crisp, cinematic short-form narrative (150-220 words) for dramatic voice narration.\n"
+        "   Optionally use these Bulbul v4 Pro tags where they fit naturally:\n"
+        "   - Emotion tags (open with <tag>, close with </tag>): <happy>, <sad>, <angry>, <fear>, <confused>, <whisper>, <shout>\n"
+        "   - Sound tags (standalone, no closing tag): [LAUGH], [CRY], [SIGH], [COUGH]\n"
+        "   At most one emotion tag and one sound tag per sentence. No Markdown or other tags.\n"
+        "2. Exactly 3 active-recall quiz questions with short answers.\n\n"
+        "Output ONLY the narrative and the 3 quiz questions.\n\n"
+        f"Passage:\n{text}"
+    )
     payload = {
         "model": "sarvam-105b",
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.6,
-        "max_tokens": 4096,
+        "max_tokens": 8192,
     }
     async with httpx.AsyncClient(timeout=90.0) as client:
       resp = await client.post(
@@ -149,21 +155,20 @@ class SarvamClient:
       )
       resp.raise_for_status()
       data = resp.json()
-      msg = data["choices"][0]["message"]
+      choice = data["choices"][0]
+      msg = choice["message"]
       print(
           "[Sarvam 105B debug] keys:",
           list(msg.keys()),
           "finish_reason:",
-          data["choices"][0].get("finish_reason"),
+          choice.get("finish_reason"),
       )
 
-      content = (msg.get("content") or "").strip()
-      if not content:
-        content = (msg.get("reasoning_content") or "").strip()
+      content = _clean_llm_output(msg.get("content") or "")
       if not content:
         raise ValueError(
-            "Sarvam 105B returned empty content. Response keys:"
-            f" {list(msg.keys())}"
+            "Sarvam 105B returned empty final content "
+            f"(finish_reason={choice.get('finish_reason')})."
         )
       return {"content": content}
 
