@@ -133,7 +133,14 @@ async def process_content(
                     extract_fn,
                     [
                         ((), {"file_bytes": raw_bytes, "filename": filename}),
-                        ((), {"raw_bytes": raw_bytes, "filename": filename, "content_type": content_type}),
+                        (
+                            (),
+                            {
+                                "raw_bytes": raw_bytes,
+                                "filename": filename,
+                                "content_type": content_type,
+                            },
+                        ),
                         ((raw_bytes, filename), {}),
                         ((raw_bytes,), {}),
                     ],
@@ -151,7 +158,6 @@ async def process_content(
 
         reimagine_fn = getattr(sarvam_any, "reimagine_story", None)
         if callable(reimagine_fn):
-            # Inspect signature first so we only pass supported kwargs, with TypeError fallback
             preferred_kwargs: dict[str, Any] = {}
             if _supports_kwarg(reimagine_fn, "language"):
                 preferred_kwargs["language"] = language
@@ -200,7 +206,8 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
         out_path = AUDIO_DIR / safe_name
 
         narrate_fn = (
-            getattr(sarvam_any, "synthesize_narration", None)
+            getattr(sarvam_any, "synthesize_speech", None)
+            or getattr(sarvam_any, "synthesize_narration", None)
             or getattr(sarvam_any, "text_to_speech", None)
             or getattr(sarvam_any, "narrate", None)
         )
@@ -210,6 +217,9 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
                 detail="No narration method found on SarvamClient.",
             )
 
+        speaker_kwargs: dict[str, Any] = (
+            {"speaker": req.speaker} if req.speaker else {}
+        )
         audio_info = await _call_with_signature_fallback(
             narrate_fn,
             [
@@ -217,21 +227,45 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
                     (cleaned_text,),
                     {
                         "language": req.language,
-                        "speaker": req.speaker,
                         "output_path": out_path,
+                        **speaker_kwargs,
                     },
                 ),
-                ((cleaned_text,), {"language": req.language, "output_path": out_path}),
+                (
+                    (cleaned_text,),
+                    {
+                        "language": req.language,
+                        "output_dir": AUDIO_DIR,
+                        **speaker_kwargs,
+                    },
+                ),
+                (
+                    (cleaned_text,),
+                    {"language": req.language, "output_path": out_path},
+                ),
+                ((cleaned_text,), {"language": req.language}),
                 ((cleaned_text, req.language), {}),
                 ((cleaned_text,), {}),
             ],
         )
 
+        # If synthesize_speech returned raw bytes instead of writing out_path, persist it
+        if isinstance(audio_info, (bytes, bytearray)):
+            out_path.write_bytes(bytes(audio_info))
+            meta: dict[str, Any] = {"bytes_written": len(audio_info)}
+        elif isinstance(audio_info, dict):
+            meta = audio_info
+            returned_path = audio_info.get("output_path") or audio_info.get("file_path")
+            if returned_path and Path(returned_path).is_file() and not out_path.exists():
+                out_path.write_bytes(Path(returned_path).read_bytes())
+        else:
+            meta = {}
+
         return {
             "status": "ok",
             "filename": safe_name,
             "audio_url": f"/audio/{safe_name}",
-            "meta": audio_info if isinstance(audio_info, dict) else {},
+            "meta": meta,
         }
     except HTTPException:
         raise
