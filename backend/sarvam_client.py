@@ -8,6 +8,7 @@ import wave
 
 from dotenv import load_dotenv
 import httpx
+from pypdf import PdfReader
 from sarvamai import SarvamAI
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
@@ -112,19 +113,24 @@ class SarvamClient:
 
   async def extract_document_text(self, file_bytes: bytes, filename: str) -> str:
     """
-        Extracts clean text from an uploaded PDF/image using Sarvam Document AI.
+        Extracts clean text from uploaded PDF, TXT, or MD files locally.
         """
-    async with httpx.AsyncClient(timeout=60.0) as client:
-      files = {"file": (filename, file_bytes)}
-      headers = {"api-subscription-key": self.api_key}
-      resp = await client.post(
-          f"{BASE_URL}/document-ai/extract",
-          headers=headers,
-          files=files,
-      )
-      resp.raise_for_status()
-      data = resp.json()
-      return data.get("text", "")
+    lower = (filename or "").lower()
+
+    if lower.endswith((".txt", ".md")):
+      return file_bytes.decode("utf-8", errors="ignore").strip()
+
+    if lower.endswith(".pdf"):
+      reader = PdfReader(io.BytesIO(file_bytes))
+      pages = [page.extract_text() or "" for page in reader.pages]
+      text = "\n\n".join(p.strip() for p in pages if p.strip())
+      if not text:
+        raise ValueError(
+            "Could not extract readable text from this PDF (it may be scanned)."
+        )
+      return text[:6000].strip()
+
+    raise ValueError(f"Unsupported file type: {filename}")
 
   async def reimagine_story(self, text: str) -> dict:
     """

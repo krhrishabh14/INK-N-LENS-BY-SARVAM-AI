@@ -15,7 +15,10 @@ const stripAudioTags = (text) =>
   (text || "")
     .replace(/<\/?(happy|sad|angry|fear|confused|whisper|shout)>/gi, "")
     .replace(/\[(LAUGH|CRY|SIGH|COUGH)\]/gi, "")
-    .replace(/\s{2,}/g, " ")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\s+([.,!?])/g, "$1")
+    .replace(/([.!?])\s+(1\.\s+)/, "$1\n\n$2")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
 
 export default function App() {
