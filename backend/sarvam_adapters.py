@@ -16,9 +16,9 @@ from sarvamai import SarvamAI
 from sarvamai.core.api_error import ApiError
 
 try:
-    from backend.sarvam_client import _clean_llm_output, _merge_wav_bytes, _split_text_for_bulbul
+    from backend.sarvam_client import DEFAULT_SPEAKERS, _clean_llm_output, _merge_wav_bytes, _split_text_for_bulbul
 except ModuleNotFoundError:
-    from sarvam_client import _clean_llm_output, _merge_wav_bytes, _split_text_for_bulbul
+    from sarvam_client import DEFAULT_SPEAKERS, _clean_llm_output, _merge_wav_bytes, _split_text_for_bulbul
 
 router = APIRouter(prefix="/sarvam", tags=["sarvam-suite"])
 MAX_UPLOAD = 25 * 1024 * 1024
@@ -128,20 +128,27 @@ def saaras(file: UploadFile = File(...), mode: str = Form("transcribe")):
 class SpeakIn(BaseModel):
     text: str = Field(min_length=1, max_length=2500)
     language: str = "en-IN"
-    speaker: str = "simran_en_customer"
+    speaker: Optional[str] = None
 
 
 @router.post("/bulbul")
 @safe
 def bulbul(body: SpeakIn):
+    if body.language not in DEFAULT_SPEAKERS:
+        supported = ", ".join(sorted(DEFAULT_SPEAKERS.keys()))
+        raise HTTPException(
+            400,
+            f"Bulbul TTS is not supported for '{body.language}'. Supported languages: {supported}",
+        )
+    speaker = body.speaker or DEFAULT_SPEAKERS[body.language]
     parts = []
     for chunk in _split_text_for_bulbul(body.text):
         res = client().text_to_speech.convert(
             text=chunk, language_code=body.language, model="bulbul:v4-flash",
-            speaker=body.speaker, output_audio_codec="wav",
+            speaker=speaker, output_audio_codec="wav",
         )
         parts.append(base64.b64decode(res.audios[0]))
-    return {"audio": base64.b64encode(_merge_wav_bytes(parts)).decode()}
+    return {"audio": base64.b64encode(_merge_wav_bytes(parts)).decode(), "speaker": speaker, "language": body.language}
 
 
 # 6. Dictate -----------------------------------------------------------------

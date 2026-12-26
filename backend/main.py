@@ -13,10 +13,10 @@ from pydantic import BaseModel, Field
 
 try:
     from backend.sarvam_adapters import router as sarvam_router
-    from backend.sarvam_client import SarvamClient
+    from backend.sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, SarvamClient
 except ModuleNotFoundError:
     from sarvam_adapters import router as sarvam_router
-    from sarvam_client import SarvamClient
+    from sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, SarvamClient
 
 app = FastAPI(title="Ink n Lens API", version="1.0.0")
 
@@ -89,6 +89,7 @@ class NarrateRequest(BaseModel):
     text: str = Field(..., min_length=1)
     language: str = Field(default="en-IN")
     speaker: Optional[str] = None
+    pace: float = Field(default=1.0, ge=0.5, le=2.0)
     output_filename: Optional[str] = None
 
 
@@ -98,6 +99,8 @@ async def health() -> dict[str, Any]:
         "status": "ok",
         "service": "ink-n-lens-api",
         "audio_dir": str(AUDIO_DIR),
+        "story_languages": len(LANGUAGE_NAMES),
+        "voice_languages": len(DEFAULT_SPEAKERS),
     }
 
 
@@ -176,6 +179,12 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
     cleaned_text = req.text.strip()
     if not cleaned_text:
         raise HTTPException(status_code=400, detail="Text cannot be empty.")
+    if req.language not in DEFAULT_SPEAKERS:
+        supported = ", ".join(sorted(DEFAULT_SPEAKERS.keys()))
+        raise HTTPException(
+            status_code=400,
+            detail=f"Voice narration is not supported for '{req.language}'. Supported languages: {supported}",
+        )
 
     try:
         filename = req.output_filename or f"{uuid.uuid4().hex}.wav"
@@ -196,18 +205,31 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
                 detail="No narration method found on SarvamClient.",
             )
 
-        speaker_kwargs: dict[str, Any] = (
-            {"speaker": req.speaker} if req.speaker else {}
-        )
+        resolved_speaker = req.speaker or DEFAULT_SPEAKERS[req.language]
         audio_info = await _call_with_signature_fallback(
             narrate_fn,
             [
                 (
                     (cleaned_text,),
                     {
+                        "language_code": req.language,
+                        "speaker": resolved_speaker,
+                        "pace": req.pace,
+                    },
+                ),
+                (
+                    (cleaned_text,),
+                    {
+                        "language_code": req.language,
+                        "speaker": resolved_speaker,
+                    },
+                ),
+                (
+                    (cleaned_text,),
+                    {
                         "language": req.language,
                         "output_path": out_path,
-                        **speaker_kwargs,
+                        "speaker": resolved_speaker,
                     },
                 ),
                 (
@@ -215,14 +237,9 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
                     {
                         "language": req.language,
                         "output_dir": AUDIO_DIR,
-                        **speaker_kwargs,
+                        "speaker": resolved_speaker,
                     },
                 ),
-                (
-                    (cleaned_text,),
-                    {"language": req.language, "output_path": out_path},
-                ),
-                ((cleaned_text,), {"language": req.language}),
                 ((cleaned_text, req.language), {}),
                 ((cleaned_text,), {}),
             ],
@@ -231,7 +248,11 @@ async def narrate_story(req: NarrateRequest) -> dict[str, Any]:
         # If synthesize_speech returned raw bytes instead of writing out_path, persist it
         if isinstance(audio_info, (bytes, bytearray)):
             out_path.write_bytes(bytes(audio_info))
-            meta: dict[str, Any] = {"bytes_written": len(audio_info)}
+            meta: dict[str, Any] = {
+                "bytes_written": len(audio_info),
+                "language": req.language,
+                "speaker": resolved_speaker,
+            }
         elif isinstance(audio_info, dict):
             meta = audio_info
             returned_path = audio_info.get("output_path") or audio_info.get("file_path")

@@ -22,10 +22,41 @@ MAX_TTS_SEGMENTS = 10  # Well below bulbul:v4-pro's 24-segment limit per request
 LANGUAGE_NAMES = {
     "en-IN": "English",
     "hi-IN": "Hindi",
+    "bn-IN": "Bengali",
     "ta-IN": "Tamil",
     "te-IN": "Telugu",
-    "bn-IN": "Bengali",
     "mr-IN": "Marathi",
+    "gu-IN": "Gujarati",
+    "kn-IN": "Kannada",
+    "ml-IN": "Malayalam",
+    "pa-IN": "Punjabi",
+    "od-IN": "Odia",
+    "as-IN": "Assamese",
+    "ur-IN": "Urdu",
+    "ne-IN": "Nepali",
+    "kok-IN": "Konkani",
+    "ks-IN": "Kashmiri",
+    "mai-IN": "Maithili",
+    "mni-IN": "Manipuri",
+    "brx-IN": "Bodo",
+    "doi-IN": "Dogri",
+    "sa-IN": "Sanskrit",
+    "sat-IN": "Santali",
+    "sd-IN": "Sindhi",
+}
+
+DEFAULT_SPEAKERS = {
+    "en-IN": "shubh_en_narration",
+    "hi-IN": "roopa_hi_narration",
+    "bn-IN": "roopa_bn_conversational",
+    "ta-IN": "gokul_ta_narration",
+    "te-IN": "kavitha_te_narration",
+    "mr-IN": "rupali_mr_stories",
+    "gu-IN": "bhavik_gu_conversation",
+    "kn-IN": "chaitra_kn_narration",
+    "ml-IN": "anagha_ml_companion",
+    "pa-IN": "harpreet_pa_narration",
+    "od-IN": "barsha_or_stories",
 }
 
 
@@ -247,7 +278,7 @@ class SarvamClient:
       self,
       text: str,
       language_code: str = "en-IN",
-      speaker: str = "shubh_en_narration",
+      speaker: str | None = None,
       pace: float = 1.0,
   ) -> bytes:
     """
@@ -259,13 +290,16 @@ class SarvamClient:
     if not chunks:
       raise ValueError("No text provided for speech synthesis.")
 
+    resolved_speaker = speaker or DEFAULT_SPEAKERS.get(
+        language_code, "shubh_en_narration"
+    )
     wav_parts: list[bytes] = []
     for chunk in chunks:
       wav_bytes = await asyncio.to_thread(
           self._synthesize_chunk_sync,
           chunk,
           language_code,
-          speaker,
+          resolved_speaker,
           pace,
       )
       wav_parts.append(wav_bytes)

@@ -1,54 +1,175 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, form, poll } from "./api.js";
-import { Area, AudioPicker, LANGS, Output, Player, Run, Select, useTask } from "./ui.jsx";
-
-const VOICES = [
-  ["en-IN", "simran_en_customer"], ["hi-IN", "aparna_hi_customer"], ["bn-IN", "roopa_bn_conversational"],
-  ["ta-IN", "gokul_ta_narration"], ["te-IN", "kavitha_te_conversation"], ["mr-IN", "ishita_mr_conversational"],
-  ["gu-IN", "bhavik_gu_conversation"], ["kn-IN", "chaitra_kn_conversation"], ["pa-IN", "anand_pa_conversation"],
-];
-const VOICE_LANGS = LANGS.filter(([c]) => VOICES.some(([v]) => v === c));
-const speakerFor = (lang) => VOICES.find(([l]) => l === lang)?.[1] || "simran_en_customer";
+import { Icon } from "./icons.jsx";
+import {
+  ALL_INDIAN_LANGS,
+  Area,
+  AudioPicker,
+  CopyButton,
+  defaultVoiceFor,
+  DropZone,
+  ErrorAlert,
+  getVoicesFor,
+  INDIAN_LANG_GROUPS,
+  LANGS,
+  Output,
+  Player,
+  Run,
+  Select,
+  StepTracker,
+  useTask,
+  VOICE_LANGS,
+} from "./ui.jsx";
 
 /** Return the text in the wanted language, translating it first if needed. */
-async function inLanguage(text, target) {
+async function inLanguage(text, target, onStep) {
+  onStep?.(0);
   const { language } = await api("/sarvam/detect", { text });
   const source = language || "en-IN";
   if (source === target) return text;
+  onStep?.(1);
   return (await api("/sarvam/translate", { text, source, target })).text;
 }
 
-function Sarvam105B({ page }) {
+const CHAT_STARTERS = [
+  "What is the big idea of this passage?",
+  "Summarize this in 3 crisp bullets.",
+  "Explain this like I'm 10 years old.",
+];
+
+function Sarvam105B({ page, setPage, notify }) {
   const [msgs, setMsgs] = useState([]);
-  const [q, setQ] = useState("What is the big idea of this passage?");
+  const [q, setQ] = useState("");
+  const endRef = useRef(null);
   const task = useTask();
-  return <>
-    <div className="chat wide">
-      {msgs.map((m, i) => <p key={i} className={m.role}>{m.content}</p>)}
-    </div>
-    <Area label="Ask about your page" rows={2} value={q} onChange={setQ} />
-    <Run task={task} disabled={!q.trim()} onClick={async () => {
-      const next = [...msgs, { role: "user", content: q }];
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [msgs.length]);
+
+  const send = async (textToSend) => {
+    const clean = (textToSend ?? q).trim();
+    if (!clean || task.busy) return;
+    const next = [...msgs, { role: "user", content: clean }];
+    setMsgs(next);
+    if (textToSend === undefined) setQ("");
+    try {
       const { reply } = await api("/sarvam/chat", { messages: next, context: page });
       setMsgs([...next, { role: "assistant", content: reply }]);
-      setQ("");
-    }}>Ask Sarvam 105B</Run>
-  </>;
+    } catch (e) {
+      setMsgs(msgs);
+      if (textToSend === undefined) setQ(clean);
+      throw e;
+    }
+  };
+
+  return (
+    <>
+      {msgs.length === 0 ? (
+        <div className="chat-empty wide">
+          <p className="note">Ask anything about your page, or try a starter:</p>
+          <div className="row">
+            {CHAT_STARTERS.map((s) => (
+              <button key={s} type="button" className="chip-prompt" onClick={() => setQ(s)}>
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="wide" style={{ display: "grid", gap: 8 }}>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <span className="note">{msgs.length} {msgs.length === 1 ? "message" : "messages"}</span>
+            <button type="button" className="text-btn" onClick={() => setMsgs([])}>
+              <Icon name="trash" size={14} /> Clear chat
+            </button>
+          </div>
+          <div className="chat-box">
+            {msgs.map((m, i) => (
+              <div key={i} className={`chat-msg ${m.role}`}>
+                <div className="chat-bubble">{m.content}</div>
+                {m.role === "assistant" && (
+                  <div className="chat-msg-actions">
+                    <CopyButton text={m.content} notify={notify} />
+                    <button type="button" className="chip" onClick={() => setPage(m.content)}>
+                      <Icon name="arrowUp" size={13} /> To page
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+            <div ref={endRef} />
+          </div>
+        </div>
+      )}
+
+      <Area
+        label="Ask about your page"
+        rows={2}
+        value={q}
+        onChange={setQ}
+        placeholder="Type a question… (Enter to send, Shift+Enter for newline)"
+        hint="Enter ↵"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            if (q.trim() && !task.busy) task.run(() => send());
+          }
+        }}
+      />
+      <Run task={task} icon="send" disabled={!q.trim()} onClick={() => send()}>
+        Ask Sarvam 105B
+      </Run>
+    </>
+  );
 }
 
-function TokenFactory({ page, setPage }) {
+const FACTORY_PRESETS = [
+  "Give this passage three catchy chapter titles.",
+  "Distill the core lesson into a haiku.",
+  "List 3 key themes and why they matter.",
+  "Offer constructive editorial critique.",
+];
+
+function TokenFactory({ page, setPage, notify }) {
   const [model, setModel] = useState("gemma4");
-  const [prompt, setPrompt] = useState("Give this passage three catchy chapter titles.");
+  const [prompt, setPrompt] = useState(FACTORY_PRESETS[0]);
   const [out, setOut] = useState("");
   const task = useTask();
-  return <>
-    <Select label="Open-weight model" value={model} onChange={setModel} options={[
-      ["gemma4", "Gemma 4"], ["glm5.3", "GLM 5.3"], ["deepseekv4.1-flash-1214", "DeepSeek V4.1 Flash"], ["qwen38-27b", "Qwen 3.8 27B"]]} />
-    <Area label="Instruction" rows={2} value={prompt} onChange={setPrompt} />
-    <Run task={task} disabled={!prompt.trim()} onClick={async () =>
-      setOut((await api("/sarvam/token-factory/complete", { model, prompt: `${prompt}\n\n${page}` })).reply)}>Run model</Run>
-    <Output text={out} onUse={setPage} />
-  </>;
+  return (
+    <>
+      <Select
+        label="Open-weight model"
+        value={model}
+        onChange={setModel}
+        options={[
+          ["gemma4", "Gemma 4"],
+          ["glm5.3", "GLM 5.3"],
+          ["deepseekv4.1-flash-1214", "DeepSeek V4.1 Flash"],
+          ["qwen38-27b", "Qwen 3.8 27B"],
+        ]}
+      />
+      <div className="wide row">
+        {FACTORY_PRESETS.map((p) => (
+          <button key={p} type="button" className="chip-prompt" onClick={() => setPrompt(p)}>
+            {p.length > 34 ? `${p.slice(0, 32)}…` : p}
+          </button>
+        ))}
+      </div>
+      <Area label="Instruction" rows={2} value={prompt} onChange={setPrompt} />
+      <Run
+        task={task}
+        icon="sparkles"
+        disabled={!prompt.trim() || !page.trim()}
+        onClick={async () =>
+          setOut((await api("/sarvam/token-factory/complete", { model, prompt: `${prompt}\n\n${page}` })).reply)
+        }
+      >
+        Run {model}
+      </Run>
+      <Output text={out} onUse={setPage} notify={notify} filename={`ink-n-lens-${model}.txt`} />
+    </>
+  );
 }
 
 function Prism({ page }) {
@@ -58,112 +179,313 @@ function Prism({ page }) {
   const [ans, setAns] = useState(null);
   const task = useTask();
   const list = options.split(",").map((s) => s.trim()).filter(Boolean);
+
   let bars = [];
   if (ans?.type === "noul") bars = [["Yes", ans.noul], ["No", 1 - ans.noul]];
   else if (ans) bars = Object.entries(ans.probabilities).map(([k, v]) => [ans.legend?.[k] ?? k, v]);
-  return <>
-    <Select label="Question type" value={type} onChange={(v) => { setType(v); setAns(null); }}
-      options={[["noul", "Yes / No"], ["choice", "Choice"], ["score", "Score"]]} />
-    <Area label="Question" rows={2} value={question} onChange={setQuestion} />
-    {type !== "noul" && <Area label="Options, comma separated (for score: lowest first)" rows={2} value={options} onChange={setOptions} />}
-    <Run task={task} disabled={!page.trim()} onClick={async () =>
-      setAns(await api("/sarvam/prism", { state: page, question, type, options: type === "noul" ? [] : list }))}>Decide</Run>
-    {bars.map(([label, p]) => (
-      <div className="bar wide" key={label}>
-        <span>{label}</span><div><i style={{ width: `${p * 100}%` }} /></div><b>{(p * 100).toFixed(1)}%</b>
-      </div>
-    ))}
-  </>;
+  const maxProb = bars.reduce((m, [, p]) => Math.max(m, p), 0);
+
+  return (
+    <>
+      <Select
+        label="Question type"
+        value={type}
+        onChange={(v) => { setType(v); setAns(null); }}
+        options={[
+          ["noul", "Yes / No probability"],
+          ["choice", "Multiple choice"],
+          ["score", "Ordered score scale"],
+        ]}
+      />
+      <Area label="Question" rows={2} value={question} onChange={setQuestion} />
+      {type !== "noul" && (
+        <div className="wide" style={{ display: "grid", gap: 6 }}>
+          <Area
+            label={type === "score" ? "Levels, comma separated (lowest first)" : "Options, comma separated"}
+            rows={2}
+            value={options}
+            onChange={setOptions}
+            hint={`${list.length} ${list.length === 1 ? "item" : "items"}`}
+          />
+          {list.length > 0 && (
+            <div className="row">
+              {list.map((o, idx) => (
+                <span key={`${o}-${idx}`} className="model-badge">{o}</span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      <Run
+        task={task}
+        icon="prism"
+        disabled={!page.trim() || !question.trim()}
+        onClick={async () =>
+          setAns(await api("/sarvam/prism", { state: page, question, type, options: type === "noul" ? [] : list }))
+        }
+      >
+        Compute odds
+      </Run>
+      {bars.length > 0 && (
+        <div className="prism-results wide">
+          {bars.map(([label, p]) => {
+            const isWinner = p === maxProb && maxProb > 0;
+            return (
+              <div className={`bar ${isWinner ? "winner" : ""}`} key={label}>
+                <span className={`bar-label ${isWinner ? "winner" : ""}`} title={label}>
+                  {isWinner && <Icon name="award" size={14} />}
+                  <span>{label}</span>
+                </span>
+                <div className="bar-track"><i style={{ width: `${Math.max(p * 100, 1)}%` }} /></div>
+                <b className="bar-pct">{(p * 100).toFixed(1)}%</b>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
 }
 
-function Listen({ setPage, path, fields, button, children }) {
+function Listen({ setPage, notify, path, fields, button, icon, children }) {
   const [file, setFile] = useState(null);
   const [res, setRes] = useState(null);
   const task = useTask();
-  return <>
-    {children}
-    <AudioPicker file={file} onFile={setFile} />
-    <Run task={task} disabled={!file} onClick={async () => setRes(await api(path, form({ file, ...fields })))}>{button}</Run>
-    <Output text={res?.text} onUse={setPage} />
-    {res?.degraded && <p className="note wide">Cleanup did not run ({res.degraded}); showing the raw transcript.</p>}
-  </>;
+  return (
+    <>
+      {children}
+      <AudioPicker file={file} onFile={setFile} />
+      <Run
+        task={task}
+        icon={icon}
+        disabled={!file}
+        onClick={async () => setRes(await api(path, form({ file, ...fields })))}
+      >
+        {button}
+      </Run>
+      <Output text={res?.text} onUse={setPage} notify={notify} filename="ink-n-lens-transcript.txt" />
+      {res?.degraded && (
+        <div className="note-box wide">
+          <Icon name="alert" size={15} />
+          <span>Cleanup did not run ({res.degraded}); showing the raw transcript.</span>
+        </div>
+      )}
+    </>
+  );
 }
 
-function Saaras({ setPage }) {
+function Saaras({ setPage, notify }) {
   const [mode, setMode] = useState("translate");
-  return <Listen setPage={setPage} path="/sarvam/saaras" fields={{ mode }} button="Transcribe">
-    <Select label="Output" value={mode} onChange={setMode}
-      options={[["translate", "Translate to English"], ["transcribe", "Transcribe"], ["codemix", "Code-mixed"], ["translit", "Roman script"]]} />
-  </Listen>;
+  return (
+    <Listen setPage={setPage} notify={notify} path="/sarvam/saaras" fields={{ mode }} button="Transcribe audio" icon="ear">
+      <Select
+        label="Output mode"
+        value={mode}
+        onChange={setMode}
+        options={[
+          ["translate", "Translate to English"],
+          ["transcribe", "Transcribe (same language)"],
+          ["codemix", "Code-mixed"],
+          ["translit", "Roman script"],
+        ]}
+      />
+    </Listen>
+  );
 }
 
-function Dictate({ setPage }) {
+function Dictate({ setPage, notify }) {
   const [language, setLanguage] = useState("auto");
-  return <Listen setPage={setPage} path="/sarvam/dictate" fields={{ language }} button="Make clean notes">
-    <Select label="Spoken language" value={language} onChange={setLanguage}
-      options={[["auto", "Auto-detect"], ...LANGS.filter(([c]) => c !== "od-IN")]} />
-  </Listen>;
+  return (
+    <Listen setPage={setPage} notify={notify} path="/sarvam/dictate" fields={{ language }} button="Make clean notes" icon="mic">
+      <Select
+        label="Spoken language"
+        value={language}
+        onChange={setLanguage}
+        options={[["auto", "Auto-detect"], ...LANGS.filter(([c]) => c !== "od-IN")]}
+      />
+    </Listen>
+  );
 }
 
-function Bulbul({ page }) {
+function Bulbul({ page, notify }) {
   const [language, setLanguage] = useState("en-IN");
+  const [speaker, setSpeaker] = useState(() => defaultVoiceFor("en-IN"));
   const [audio, setAudio] = useState("");
   const [spoken, setSpoken] = useState("");
+  const [step, setStep] = useState(-1);
   const task = useTask();
-  return <>
-    <Select label="Read it in (translated automatically)" value={language} onChange={setLanguage} options={VOICE_LANGS} />
-    <Run task={task} disabled={!page.trim()} onClick={async () => {
-      setAudio(""); setSpoken("");
-      const text = (await inLanguage(page.slice(0, 1800), language)).slice(0, 2400);
-      setSpoken(text);
-      setAudio((await api("/sarvam/bulbul", { text, language, speaker: speakerFor(language) })).audio);
-    }}>Read my page aloud</Run>
-    <Player b64={audio} />
-    <Output text={spoken} />
-  </>;
+  const voiceOptions = getVoicesFor(language);
+  const charCount = Math.min(page.length, 1800);
+
+  const handleLanguage = (nextLang) => {
+    setLanguage(nextLang);
+    setSpeaker(defaultVoiceFor(nextLang));
+  };
+
+  return (
+    <>
+      <Select label="Read it in (auto-translated · 11 languages)" value={language} onChange={handleLanguage} options={VOICE_LANGS} />
+      <Select label="Bulbul voice" value={speaker} onChange={setSpeaker} options={voiceOptions} />
+      <div className="wide note">
+        Reads up to the first 1,800 characters of your page ({charCount} / 1,800 queued).
+      </div>
+      <Run
+        task={task}
+        icon="volume"
+        disabled={!page.trim()}
+        onClick={async () => {
+          setAudio(""); setSpoken(""); setStep(0);
+          try {
+            const text = (await inLanguage(page.slice(0, 1800), language, setStep)).slice(0, 2400);
+            setSpoken(text);
+            setStep(2);
+            setAudio((await api("/sarvam/bulbul", { text, language, speaker })).audio);
+            setStep(3);
+          } catch (e) {
+            setStep(-1);
+            throw e;
+          }
+        }}
+      >
+        Read my page aloud
+      </Run>
+      {step >= 0 && <StepTracker steps={["Detect language", "Translate", "Synthesize voice"]} current={step} />}
+      <Player b64={audio} filename={`ink-n-lens-${language}.wav`} />
+      <Output text={spoken} notify={notify} filename="ink-n-lens-spoken-text.txt" />
+    </>
+  );
 }
 
-function Translate({ page, setPage }) {
+function Translate({ page, setPage, notify }) {
   const [source, setSource] = useState("en-IN");
   const [target, setTarget] = useState("hi-IN");
   const [out, setOut] = useState("");
+  const [detected, setDetected] = useState(null);
   const a = useTask(), b = useTask(), c = useTask();
+  const anyBusy = a.busy || b.busy || c.busy;
+  const anyErr = a.error || b.error || c.error;
+
   const send = async (path) => (await api(path, { text: page, source, target }));
-  return <>
-    <Select label="From" value={source} onChange={setSource} />
-    <Select label="To" value={target} onChange={setTarget} />
-    <Run task={a} disabled={!page.trim()} onClick={async () => setOut((await send("/sarvam/translate")).text)}>Translate</Run>
-    <Run task={b} disabled={!page.trim()} onClick={async () => setOut((await send("/sarvam/transliterate")).text)}>Transliterate (first 1,000 characters)</Run>
-    <Run task={c} disabled={!page.trim()} onClick={async () => {
-      const d = await send("/sarvam/detect");
-      setOut(`Detected ${d.language} (script ${d.script})`);
-      if (LANGS.some(([code]) => code === d.language)) setSource(d.language);
-    }}>Detect language</Run>
-    <Output text={out} onUse={setPage} />
-  </>;
+  const swap = () => {
+    setSource(target);
+    setTarget(source);
+  };
+
+  return (
+    <>
+      <div className="lang-swap-row wide">
+        <Select label="From" value={source} onChange={setSource} groups={INDIAN_LANG_GROUPS} />
+        <button type="button" className="swap-btn" onClick={swap} title="Swap languages" aria-label="Swap source and target languages">
+          <Icon name="swap" size={16} />
+        </button>
+        <Select label="To" value={target} onChange={setTarget} groups={INDIAN_LANG_GROUPS} />
+      </div>
+
+      <div className="wide row">
+        <button
+          type="button"
+          className="run"
+          disabled={anyBusy || !page.trim()}
+          onClick={() => a.run(async () => {
+            setDetected(null);
+            setOut((await send("/sarvam/translate")).text);
+          })}
+        >
+          {a.busy ? <span className="dots"><i /><i /><i /></span> : <><Icon name="globe" size={16} /><span>Translate</span></>}
+        </button>
+
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={anyBusy || !page.trim()}
+          onClick={() => b.run(async () => {
+            setDetected(null);
+            setOut((await send("/sarvam/transliterate")).text);
+          })}
+        >
+          {b.busy ? "Working…" : "Transliterate (1k chars)"}
+        </button>
+
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={anyBusy || !page.trim()}
+          onClick={() => c.run(async () => {
+            const d = await send("/sarvam/detect");
+            setDetected(d);
+            setOut("");
+            if (ALL_INDIAN_LANGS.some(([code]) => code === d.language)) setSource(d.language);
+          })}
+        >
+          {c.busy ? "Detecting…" : "Detect language"}
+        </button>
+      </div>
+
+      <ErrorAlert message={anyErr} />
+
+      {detected && (
+        <div className="wide">
+          <div className="detect-badge">
+            <Icon name="check" size={15} />
+            <span>Detected</span>
+            <code>{detected.language}</code>
+            <span className="note">script:</span>
+            <code>{detected.script}</code>
+          </div>
+        </div>
+      )}
+
+      <Output text={out} onUse={setPage} notify={notify} filename={`ink-n-lens-${target}.txt`} />
+    </>
+  );
 }
 
-function DocumentAI({ setPage }) {
+function DocumentAI({ setPage, notify }) {
   const [file, setFile] = useState(null);
   const [language, setLanguage] = useState("en-IN");
   const [status, setStatus] = useState("");
   const [out, setOut] = useState("");
   const task = useTask();
-  return <>
-    <Select label="Document language" value={language} onChange={setLanguage} />
-    <label className="field wide"><span>PDF, image or Word file (up to 20 pages)</span>
-      <input type="file" accept=".pdf,.png,.jpg,.jpeg,.tiff,.docx" onChange={(e) => setFile(e.target.files[0])} /></label>
-    <Run task={task} disabled={!file} onClick={async () => {
-      setOut("");
-      const { job_id } = await api("/sarvam/documents", form({ file, language }));
-      const done = await poll(`/sarvam/documents/${job_id}`, setStatus, task.alive);
-      if (!done.text) throw new Error(`Document job ${done.status}.`);
-      setOut(done.text);
-    }}>Parse with Sarvam Vision</Run>
-    {task.busy && <p className="note wide">Status: {status || "uploading"}</p>}
-    <Output text={out} onUse={setPage} />
-    {out && <p className="note wide">To translate it, send it to your page and open Mayura / Translate.</p>}
-  </>;
+
+  const stepIndex = !task.busy && out ? 3 : !status || status === "uploading" ? 0 : status.includes("complet") ? 2 : 1;
+
+  return (
+    <>
+      <Select label="Document language" value={language} onChange={setLanguage} />
+      <div className="wide">
+        <DropZone
+          file={file}
+          onFile={setFile}
+          accept=".pdf,.png,.jpg,.jpeg,.tiff,.docx"
+          title="Drop a PDF, image, or Word document"
+          subtitle="Up to 20 pages · PDF, PNG, JPG, TIFF, DOCX"
+        />
+      </div>
+      <Run
+        task={task}
+        icon="doc"
+        disabled={!file}
+        onClick={async () => {
+          setOut(""); setStatus("uploading");
+          const { job_id } = await api("/sarvam/documents", form({ file, language }));
+          const done = await poll(`/sarvam/documents/${job_id}`, setStatus, task.alive);
+          if (!done.text) throw new Error(`Document job ${done.status}.`);
+          setOut(done.text);
+        }}
+      >
+        Parse with Sarvam Vision
+      </Run>
+      {(task.busy || out) && (
+        <>
+          <StepTracker steps={["Upload", `Parse (${status || "queued"})`, "Extract Markdown"]} current={stepIndex} />
+        </>
+      )}
+      <Output text={out} onUse={setPage} notify={notify} filename="ink-n-lens-parsed.md" />
+      {out && (
+        <p className="note wide">Tip: send the extracted text to your page, then switch to Mayura / Translate or Story + Quiz.</p>
+      )}
+    </>
+  );
 }
 
 function VoiceAgent({ page }) {
@@ -171,31 +493,80 @@ function VoiceAgent({ page }) {
   const [language, setLanguage] = useState("en-IN");
   const [turns, setTurns] = useState([]);
   const [audio, setAudio] = useState("");
+  const [step, setStep] = useState(-1);
   const task = useTask();
   const hosted = import.meta.env.VITE_VOICE_AGENT_URL;
-  return <>
-    <p className="note wide">Talk to your book: Saaras hears you, 105B answers, Bulbul speaks.
-      {hosted ? <> Or <a href={hosted} target="_blank" rel="noreferrer">open the hosted Voice Agent ↗</a></> : " This loop is not Sarvam's hosted Voice Agents product."}</p>
-    <div className="chat wide">{turns.map((m, i) => <p key={i} className={m.role}>{m.content}</p>)}</div>
-    <Select label="Reply language" value={language} onChange={setLanguage} options={VOICE_LANGS} />
-    <AudioPicker file={file} onFile={setFile} />
-    <Run task={task} disabled={!file} onClick={async () => {
-      const { text } = await api("/sarvam/saaras", form({ file, mode: "transcribe" }));
-      const next = [...turns, { role: "user", content: text }];
-      const name = LANGS.find(([c]) => c === language)[1];
-      const { reply } = await api("/sarvam/chat", {
-        context: page,
-        messages: [...next.slice(0, -1), { role: "user", content: `${text}\n(Reply in ${name}, in under 60 words, plain text.)` }],
-      });
-      setTurns([...next, { role: "assistant", content: reply }]);
-      setFile(null);
-      setAudio((await api("/sarvam/bulbul", { text: reply.slice(0, 2400), language, speaker: speakerFor(language) })).audio);
-    }}>Send my question</Run>
-    <Player b64={audio} />
-  </>;
+
+  return (
+    <>
+      <div className="note-box wide">
+        <Icon name="phone" size={15} />
+        <span>
+          Talk to your book: Saaras hears you, 105B answers, Bulbul speaks.
+          {hosted ? (
+            <> Or <a href={hosted} target="_blank" rel="noreferrer">open the hosted Voice Agent <Icon name="external" size={12} /></a>.</>
+          ) : (
+            " This browser loop chains the APIs (not Sarvam's hosted Voice Agents product)."
+          )}
+        </span>
+      </div>
+
+      {turns.length > 0 && (
+        <div className="wide" style={{ display: "grid", gap: 8 }}>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <span className="note">Conversation ({Math.ceil(turns.length / 2)} turns)</span>
+            <button type="button" className="text-btn" onClick={() => { setTurns([]); setAudio(""); setStep(-1); }}>
+              <Icon name="trash" size={14} /> Clear
+            </button>
+          </div>
+          <div className="chat-box">
+            {turns.map((m, i) => (
+              <div key={i} className={`chat-msg ${m.role}`}>
+                <div className="chat-bubble">{m.content}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <Select label="Reply language" value={language} onChange={setLanguage} options={VOICE_LANGS} />
+      <AudioPicker file={file} onFile={setFile} />
+      <Run
+        task={task}
+        icon="send"
+        disabled={!file}
+        onClick={async () => {
+          setStep(0);
+          try {
+            const { text } = await api("/sarvam/saaras", form({ file, mode: "transcribe" }));
+            const next = [...turns, { role: "user", content: text }];
+            const name = LANGS.find(([c]) => c === language)[1];
+            setStep(1);
+            const { reply } = await api("/sarvam/chat", {
+              context: page,
+              messages: [...next.slice(0, -1), { role: "user", content: `${text}\n(Reply in ${name}, in under 60 words, plain text.)` }],
+            });
+            setTurns([...next, { role: "assistant", content: reply }]);
+            setFile(null);
+            setStep(2);
+            setAudio((await api("/sarvam/bulbul", { text: reply.slice(0, 2400), language, speaker: defaultVoiceFor(language) })).audio);
+            setStep(3);
+          } catch (e) {
+            setStep(-1);
+            throw e;
+          }
+        }}
+      >
+        Send my question
+      </Run>
+      {step >= 0 && <StepTracker steps={["1. Saaras (STT)", "2. Sarvam 105B", "3. Bulbul (TTS)"]} current={step} />}
+      <Player b64={audio} filename="ink-n-lens-reply.wav" />
+    </>
+  );
 }
 
 function ContentStudio({ page }) {
+  const [tab, setTab] = useState("dub");
   const [file, setFile] = useState(null);
   const [source, setSource] = useState("en-IN");
   const [target, setTarget] = useState("hi-IN");
@@ -204,57 +575,161 @@ function ContentStudio({ page }) {
   const [sample, setSample] = useState(null);
   const [consent, setConsent] = useState(false);
   const [audio, setAudio] = useState("");
+  const [cloneStep, setCloneStep] = useState(-1);
   const dub = useTask(), clone = useTask();
-  return <>
-    <h3 className="wide">Dubbing</h3>
-    <Select label="From" value={source} onChange={setSource} />
-    <Select label="To" value={target} onChange={setTarget} options={LANGS.map(([c, l]) => [c === "od-IN" ? "or-IN" : c, l])} />
-    <label className="field wide"><span>Audio or video clip</span>
-      <input type="file" accept="audio/*,video/*" onChange={(e) => setFile(e.target.files[0])} /></label>
-    <Run task={dub} disabled={!file} onClick={async () => {
-      setUrl("");
-      const { job_id } = await api("/sarvam/dubbing", form({ file, source, target }));
-      const done = await poll(`/sarvam/dubbing/${job_id}`, setStatus, dub.alive);
-      if (!done.url) throw new Error(done.error || "Dubbing failed.");
-      setUrl(done.url);
-    }}>Dub it</Run>
-    {dub.busy && <p className="note wide">Status: {status || "uploading"}. This can take a few minutes.</p>}
-    {url && <p className="wide"><a href={url} target="_blank" rel="noreferrer">Download dubbed audio ↗</a></p>}
-    <h3 className="wide">Instant voice cloning: read your page</h3>
-    <AudioPicker file={sample} onFile={setSample} />
-    <p className="note wide">Use a clip of 15 seconds or less.</p>
-    <label className="wide row"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-      This is my voice, or I have permission to clone it.</label>
-    <Run task={clone} disabled={!sample || !consent || !page.trim()} onClick={async () => {
-      const language = target === "or-IN" ? "od-IN" : target;
-      const text = (await inLanguage(page.slice(0, 700), language)).slice(0, 1000);
-      setAudio((await api("/sarvam/clone", form({ file: sample, text, language, consent }))).audio);
-    }}>Clone and read (in the “To” language)</Run>
-    <Player b64={audio} />
-  </>;
+
+  const swap = () => {
+    const nextSource = target === "or-IN" ? "od-IN" : target;
+    const nextTarget = source === "od-IN" ? "or-IN" : source;
+    setSource(nextSource);
+    setTarget(nextTarget);
+  };
+
+  return (
+    <>
+      <div className="wide">
+        <div className="subtabs" role="tablist" aria-label="Content Studio mode">
+          <button type="button" role="tab" aria-selected={tab === "dub"} className={tab === "dub" ? "subtab on" : "subtab"} onClick={() => setTab("dub")}>
+            Audio / Video Dubbing
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "clone"} className={tab === "clone" ? "subtab on" : "subtab"} onClick={() => setTab("clone")}>
+            Instant Voice Cloning
+          </button>
+        </div>
+      </div>
+
+      {tab === "dub" ? (
+        <>
+          <div className="lang-swap-row wide">
+            <Select label="From" value={source} onChange={setSource} />
+            <button type="button" className="swap-btn" onClick={swap} title="Swap languages" aria-label="Swap dubbing languages">
+              <Icon name="swap" size={16} />
+            </button>
+            <Select label="To" value={target} onChange={setTarget} options={LANGS.map(([c, l]) => [c === "od-IN" ? "or-IN" : c, l])} />
+          </div>
+          <div className="wide">
+            <DropZone
+              file={file}
+              onFile={setFile}
+              accept="audio/*,video/*"
+              title="Drop an audio or video clip to dub"
+              subtitle="MP3, WAV, MP4, MOV up to 25 MB"
+            />
+          </div>
+          <Run
+            task={dub}
+            icon="film"
+            disabled={!file}
+            onClick={async () => {
+              setUrl(""); setStatus("uploading");
+              const { job_id } = await api("/sarvam/dubbing", form({ file, source, target }));
+              const done = await poll(`/sarvam/dubbing/${job_id}`, setStatus, dub.alive);
+              if (!done.url) throw new Error(done.error || "Dubbing failed.");
+              setUrl(done.url);
+            }}
+          >
+            Start dubbing
+          </Run>
+          {dub.busy && <p className="note wide">Status: <b>{status || "uploading"}</b> — this can take a few minutes.</p>}
+          {url && (
+            <div className="player-card wide">
+              <a className="run" style={{ textDecoration: "none", minHeight: 38, padding: "8px 18px" }} href={url} target="_blank" rel="noreferrer">
+                <Icon name="download" size={15} />
+                <span>Download dubbed audio</span>
+              </a>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <Select label="Target language for your page" value={target} onChange={setTarget} options={LANGS.map(([c, l]) => [c === "od-IN" ? "or-IN" : c, l])} />
+          <AudioPicker file={sample} onFile={setSample} maxSeconds={15} />
+          <label className={`wide consent-box ${consent ? "checked" : ""}`}>
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            <span>
+              <b>Voice consent required:</b> This is my voice, or I have explicit permission from the speaker to clone it.
+            </span>
+          </label>
+          <Run
+            task={clone}
+            icon="mic"
+            disabled={!sample || !consent || !page.trim()}
+            onClick={async () => {
+              setAudio(""); setCloneStep(0);
+              try {
+                const language = target === "or-IN" ? "od-IN" : target;
+                const text = (await inLanguage(page.slice(0, 700), language, setCloneStep)).slice(0, 1000);
+                setCloneStep(2);
+                setAudio((await api("/sarvam/clone", form({ file: sample, text, language, consent }))).audio);
+                setCloneStep(3);
+              } catch (e) {
+                setCloneStep(-1);
+                throw e;
+              }
+            }}
+          >
+            Clone voice &amp; read page
+          </Run>
+          {cloneStep >= 0 && <StepTracker steps={["Detect", "Translate (700 chars)", "Clone & speak"]} current={cloneStep} />}
+          <Player b64={audio} filename="ink-n-lens-cloned.wav" />
+        </>
+      )}
+    </>
+  );
 }
 
-function Cowork({ page }) {
-  const [goal, setGoal] = useState("Make a chapter summary, 10 flashcards and a 7-day revision plan.");
+const COWORK_TEMPLATES = [
+  "Make a chapter summary, 10 flashcards and a 7-day revision plan.",
+  "Create a structured slide deck outline with speaker notes.",
+  "Extract key characters, themes, timeline, and study questions.",
+];
+
+function Cowork({ page, notify }) {
+  const [goal, setGoal] = useState(COWORK_TEMPLATES[0]);
   const brief = `Task: ${goal}\n\nSource passage:\n${page}`;
-  return <>
-    <p className="note wide">Cowork runs inside Sarvam's own workspace, so this tab prepares your task to paste there. It does not call Cowork.
-      {" "}<a href="https://docs.sarvam.ai/cowork/overview" target="_blank" rel="noreferrer">Cowork guide ↗</a></p>
-    <Area label="Goal for the agent" rows={2} value={goal} onChange={setGoal} />
-    <Output text={brief} />
-  </>;
+  return (
+    <>
+      <div className="note-box wide">
+        <Icon name="clipboard" size={15} />
+        <span>
+          Cowork runs inside Sarvam's own workspace — this tab prepares a clean task brief to paste there.{" "}
+          <a href="https://docs.sarvam.ai/cowork/overview" target="_blank" rel="noreferrer">
+            Cowork guide <Icon name="external" size={12} />
+          </a>
+        </span>
+      </div>
+      <div className="wide row">
+        {COWORK_TEMPLATES.map((t, i) => (
+          <button key={t} type="button" className="chip-prompt" onClick={() => setGoal(t)}>
+            Template {i + 1}
+          </button>
+        ))}
+      </div>
+      <Area label="Goal for the agent" rows={2} value={goal} onChange={setGoal} />
+      <Output text={brief} notify={notify} filename="cowork-brief.txt" />
+    </>
+  );
 }
 
+export const TOOL_CATEGORIES = [
+  ["all", "All tools"],
+  ["reason", "Reason & Create"],
+  ["voice", "Voice & Audio"],
+  ["lang", "Language & Docs"],
+  ["agents", "Agents & Studio"],
+];
+
+// [id, name, blurb, iconName, color, Component, category, badge]
 export const TOOLS = [
-  ["105b", "Sarvam 105B", "Chat and reason", "🧠", "#ff5d8f", Sarvam105B],
-  ["factory", "Token Factory", "Open-weight LLMs", "🏭", "#ff8a3d", TokenFactory],
-  ["prism", "Sarvam Prism", "Decisions with odds", "🔮", "#b07cff", Prism],
-  ["saaras", "Saaras", "Speech to text", "👂", "#22c7b8", Saaras],
-  ["bulbul", "Bulbul", "Text to speech", "🐦", "#ffc53d", Bulbul],
-  ["dictate", "Dictate", "Clean voice notes", "🎙️", "#4ea8ff", Dictate],
-  ["translate", "Mayura / Translate", "Cross languages", "🌏", "#5fd068", Translate],
-  ["docs", "Document AI", "Read documents", "📄", "#ff6b57", DocumentAI],
-  ["agent", "Voice Agents", "Talk to your book", "📞", "#e86bf0", VoiceAgent],
-  ["studio", "Content Studio", "Dub and clone", "🎬", "#7c8cff", ContentStudio],
-  ["cowork", "Cowork", "Plan agent work", "🤝", "#c3e34a", Cowork],
+  ["105b", "Sarvam 105B", "Chat, question, and reason over your passage.", "brain", "#ff5d8f", Sarvam105B, "reason", "sarvam-105b"],
+  ["factory", "Token Factory", "Run open-weight LLMs side by side.", "layers", "#ff8a3d", TokenFactory, "reason", "open-weight"],
+  ["prism", "Sarvam Prism", "Structured decisions with calibrated odds.", "prism", "#9b6dff", Prism, "reason", "sarvam-prism"],
+  ["saaras", "Saaras", "Accurate speech-to-text across Indic languages.", "ear", "#16b3a4", Saaras, "voice", "saaras:v4"],
+  ["bulbul", "Bulbul", "Expressive narration in 11 Indian languages.", "volume", "#f2b01e", Bulbul, "voice", "bulbul:v4-flash"],
+  ["dictate", "Dictate", "Turn spoken thoughts into clean notes.", "mic", "#3b96f5", Dictate, "voice", "dictate"],
+  ["translate", "Mayura / Translate", "Translate, transliterate, and detect script.", "globe", "#36b856", Translate, "lang", "translate:v1"],
+  ["docs", "Document AI", "Parse PDFs and scans into clean Markdown.", "doc", "#f05a46", DocumentAI, "lang", "doc-ai"],
+  ["agent", "Voice Agents", "Voice Q&A loop powered by Saaras, 105B & Bulbul.", "phone", "#d85ae0", VoiceAgent, "agents", "chained loop"],
+  ["studio", "Content Studio", "Dub clips or read your page in a cloned voice.", "film", "#6678f5", ContentStudio, "agents", "dub & clone"],
+  ["cowork", "Cowork", "Build a ready-to-paste task brief for Cowork.", "handshake", "#7eb818", Cowork, "agents", "brief builder"],
 ];
