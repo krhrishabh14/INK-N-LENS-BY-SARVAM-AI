@@ -26,7 +26,7 @@
 | 📖 **Story Reimagining** | Transforms dense source material into vivid, readable narratives | Sarvam 105B |
 | 🧠 **Active-Recall Quizzes** | Generates MCQs with answers and explanations right alongside the story | Sarvam 105B |
 | 🎙️ **Expressive Narration** | Synthesizes chunked, natural voiceovers and streams `.wav` / `.mp3` audio | Bulbul TTS (`synthesize_speech`) |
-| 🌍 **Multi-Language Suite** | 6-language UI support plus 8 live `/sarvam/*` adapter endpoints | FastAPI + Sarvam Adapters |
+| 🌍 **Multi-Language Suite** | 6-language UI support plus `/sarvam/*` routes for the Sarvam suite | FastAPI + Sarvam Adapters |
 
 ---
 
@@ -39,14 +39,14 @@ flowchart LR
     F -->|POST /narrate| B
     F -->|POST /sarvam/*| B
     B --> C[🧩 sarvam_client.py<br/>Doc AI • 105B • Bulbul TTS]
-    B --> A[🔌 sarvam_adapters.py<br/>8 Suite Endpoints]
+    B --> A[🔌 sarvam_adapters.py<br/>Suite Endpoints]
     B --> S[(🔊 generated_audio/<br/>GET /audio/file.wav)]
 
 ```
 
 * **Frontend (`frontend/src/App.jsx`, `index.css`):** React + Vite interface for text/file input, multi-language selection (`en-IN`, `hi-IN`, and 6-language support), interactive story/quiz cards, and audio playback.
 * **Backend (`backend/main.py`):** FastAPI service with dual-CWD imports (`backend.*` and local `backend/`), explicit `CORS_ORIGINS` allowlisting, signature-aware fallbacks (`_maybe_await`, `_call_with_signature_fallback`, `_supports_kwarg`), and safe WAV/MP3 streaming from `backend/generated_audio/`.
-* **Client & Adapters (`backend/sarvam_client.py`, `backend/sarvam_adapters.py`):** Wraps document extraction, Sarvam 105B story/quiz generation, Bulbul TTS narration (`synthesize_speech`), and all 8 `/sarvam/*` adapter routes.
+* **Client & Adapters (`backend/sarvam_client.py`, `backend/sarvam_adapters.py`):** Wraps document extraction, Sarvam 105B story/quiz generation, Bulbul TTS narration (`synthesize_speech`), and the `/sarvam/*` routes.
 
 ---
 
@@ -61,18 +61,21 @@ flowchart LR
 | `POST` | `/narrate` | JSON `{ text, language, speaker?, output_filename? }` → `/audio/<file>` |  |
 | `GET` | `/audio/{filename}` | Streams generated `.wav` or `.mp3` narration |  |
 
-### Sarvam Suite Adapter Routes (`/sarvam/*`)
+### Sarvam Suite Routes (`/sarvam/*`)
 
-| Endpoint | Purpose |
-| --- | --- |
-| `POST /sarvam/translate` | Translate text into target Indian languages |
-| `POST /sarvam/prism/score` | Score quiz answers and active-recall attempts |
-| `POST /sarvam/token-factory/complete` | Fast single-shot text completions |
-| `POST /sarvam/saaras/transcribe-translate` | Audio note transcription & translation |
-| `POST /sarvam/dictate/notes` | Turn quick voice notes into structured text |
-| `POST /sarvam/voice-agents/session` | Initialize interactive book voice-agent sessions |
-| `POST /sarvam/content-studio/dub` | Dubbed narrative intro generation |
-| `POST /sarvam/cowork/study-pack` | Structured study-pack generation from book titles |
+| Tool | Route | Notes |
+|------|-------|-------|
+| Sarvam 105B | `POST /sarvam/chat` | |
+| Token Factory | `POST /sarvam/token-factory/complete` | |
+| Sarvam Prism | `POST /sarvam/prism` | |
+| Saaras | `POST /sarvam/saaras` | clips up to 30 s |
+| Bulbul | `POST /sarvam/bulbul` | |
+| Dictate | `POST /sarvam/dictate` | clips up to 30 s |
+| Mayura / Translate | `POST /sarvam/translate`, `/transliterate`, `/detect` | |
+| Document AI | `POST /sarvam/documents`, `GET /sarvam/documents/{job_id}` | |
+| Content Studio | `POST /sarvam/dubbing`, `GET /sarvam/dubbing/{job_id}`, `POST /sarvam/clone` | |
+| Voice Agents | front end chains Saaras, 105B and Bulbul | not the hosted product; set `VITE_VOICE_AGENT_URL` to link one |
+| Cowork | none | front end prepares a task brief to paste into Cowork |
 
 ---
 
@@ -130,21 +133,6 @@ curl.exe -s -w "`n%{http_code}" -X POST "$BASE/process" `
 $narratePayload = @{ text = "Hello from Ink n Lens."; language = "en-IN" } | ConvertTo-Json
 $narrate = Invoke-RestMethod -Method Post -Uri "$BASE/narrate" -ContentType "application/json" -Body $narratePayload
 Invoke-WebRequest -Uri "$BASE$($narrate.audio_url)" -OutFile (Join-Path $env:TEMP "ink_n_lens_smoke.wav")
-
-# 4. All 8 Sarvam adapters
-$cases = @(
-    @{ Path = "/sarvam/translate"; Body = @{ text = "Stories reimagined"; target_language_code = "hi-IN" } },
-    @{ Path = "/sarvam/prism/score"; Body = @{ question = "Main theme?"; options = @("Memory", "Speed"); selected_option = "Memory" } },
-    @{ Path = "/sarvam/token-factory/complete"; Body = @{ prompt = "Summarize in one line." } },
-    @{ Path = "/sarvam/saaras/transcribe-translate"; Body = @{ text_or_transcript = "Sample audio note"; target_language_code = "hi-IN" } },
-    @{ Path = "/sarvam/dictate/notes"; Body = @{ text_or_transcript = "Commute note"; target_language_code = "en-IN" } },
-    @{ Path = "/sarvam/voice-agents/session"; Body = @{ book_title = "Why I Am an Atheist" } },
-    @{ Path = "/sarvam/content-studio/dub"; Body = @{ text_or_transcript = "Dubbed intro"; target_language_code = "hi-IN" } },
-    @{ Path = "/sarvam/cowork/study-pack"; Body = @{ book_title = "The Exploit" } }
-)
-foreach ($c in $cases) {$null = Invoke-RestMethod -Method Post -Uri "$BASE$($c.Path)" -ContentType "application/json" -Body ($c.Body | ConvertTo-Json)
-    "$($c.Path) -> OK"
-}
 
 ```
 

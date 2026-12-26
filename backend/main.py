@@ -156,28 +156,7 @@ async def process_content(
                 detail="Could not extract readable text from the input.",
             )
 
-        reimagine_fn = getattr(sarvam_any, "reimagine_story", None)
-        if callable(reimagine_fn):
-            preferred_kwargs: dict[str, Any] = {}
-            if _supports_kwarg(reimagine_fn, "language"):
-                preferred_kwargs["language"] = language
-            if _supports_kwarg(reimagine_fn, "mode"):
-                preferred_kwargs["mode"] = mode
-
-            candidates: list[tuple[tuple[Any, ...], dict[str, Any]]] = [
-                ((extracted_text,), preferred_kwargs),
-                ((extracted_text,), {"language": language, "mode": mode}),
-                ((extracted_text,), {"mode": mode}),
-                ((extracted_text, mode), {}),
-                ((extracted_text,), {}),
-            ]
-            result = await _call_with_signature_fallback(reimagine_fn, candidates)
-        else:
-            result = {
-                "story": extracted_text[:1500],
-                "quiz": [],
-                "language": language,
-            }
+        result = await sarvam.reimagine_story(extracted_text, language)
 
         return {
             "status": "ok",
