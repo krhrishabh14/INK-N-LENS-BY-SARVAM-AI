@@ -4,6 +4,7 @@
 
 [![Live Frontend](https://img.shields.io/badge/Frontend-Vercel%20Live-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://ink-n-lens-by-sarvam-ai.vercel.app)
 [![Live Backend](https://img.shields.io/badge/Backend-Render%20Live-10B981?style=for-the-badge&logo=render&logoColor=white)](https://ink-n-lens-by-sarvam-ai.onrender.com/health)
+[![Demo Video](https://img.shields.io/badge/Demo-Watch%20Video-EF4444?style=for-the-badge&logo=google-drive&logoColor=white)](https://drive.google.com/file/d/1ZyJxqQNU)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://ink-n-lens-by-sarvam-ai.onrender.com/docs)
 [![React + Vite](https://img.shields.io/badge/UI-React%20%2B%20Vite-38BDF8?style=for-the-badge&logo=react&logoColor=white)](https://github.com/krhrishabh14/INK-N-LENS-BY-SARVAM-AI)
 [![Sarvam AI](https://img.shields.io/badge/Powered%20By-Sarvam%20AI-F59E0B?style=for-the-badge)](https://github.com/krhrishabh14/INK-N-LENS-BY-SARVAM-AI)
@@ -13,7 +14,7 @@
 
 **Turn books, essays, PDFs, and raw text into reimagined narratives, active-recall quizzes, narrated Bulbul audio, and multi-language study packs — powered by all 11 Sarvam AI tools.**
 
-[🚀 Live Web App](https://ink-n-lens-by-sarvam-ai.vercel.app) • [🌐 Backend Health Check](https://ink-n-lens-by-sarvam-ai.onrender.com/health) • [📖 Interactive API Docs](https://ink-n-lens-by-sarvam-ai.onrender.com/docs) • [💻 GitHub Repository](https://github.com/krhrishabh14/INK-N-LENS-BY-SARVAM-AI)
+[🚀 Live Web App](https://ink-n-lens-by-sarvam-ai.vercel.app) • [🎬 Demo Video](https://drive.google.com/file/d/1ZyJxqQNU) • [🌐 Backend Health Check](https://ink-n-lens-by-sarvam-ai.onrender.com/health) • [📖 Interactive API Docs](https://ink-n-lens-by-sarvam-ai.onrender.com/docs) • [💻 GitHub Repository](https://github.com/krhrishabh14/INK-N-LENS-BY-SARVAM-AI)
 
 </div>
 
@@ -138,7 +139,7 @@ npm run dev
 ## ☁️ Deployment & Environment
 
 * **Frontend (Vercel):** Deployed at [`ink-n-lens-by-sarvam-ai.vercel.app`](https://www.google.com/url?sa=E&source=gmail&q=https://ink-n-lens-by-sarvam-ai.vercel.app).
-* **Backend (Render):** Deployed at [`ink-n-lens-by-sarvam-ai.onrender.com`](https://www.google.com/search?q=https://ink-n-lens-by-sarvam-ai.onrender.com), running `uvicorn main:app --host 0.0.0.0 --port $PORT`. Set `CORS_ORIGINS` to a comma-separated list of your allowed frontend origins (avoid `*` with credentials enabled).
+* **Backend (Render):** Deployed at [`ink-n-lens-by-sarvam-ai.onrender.com`](https://www.google.com/url?sa=E&source=gmail&q=https://ink-n-lens-by-sarvam-ai.onrender.com), running `uvicorn main:app --host 0.0.0.0 --port $PORT`. Set `CORS_ORIGINS` to a comma-separated list of your allowed frontend origins (avoid `*` with credentials enabled).
 * **Git Hygiene:** Keep `backend/.venv`, `backend/__pycache__`, `.env`, and local audio test files (`smoke_test.wav`) out of commits.
 
 ---
@@ -169,4 +170,12 @@ Invoke-WebRequest -Uri "$BASE$($narrate.audio_url)" -OutFile (Join-Path $env:TEM
 
 ---
 
-Built by **Hrishabh Kumar** ([`@krhrishabh14`](https://www.google.com/search?q=https://github.com/krhrishabh14)) for the **Sarvam Year-End Hackathon (Dec 25–30, 2026)**
+Built by **Hrishabh Kumar** ([`@krhrishabh14`](https://www.google.com/search?q=https://github.com/krhrishabh14)) • Team **QUAD ENGINEERS**
+
+
+
+
+
+**Sarvam Year-End Hackathon (Dec 25–30, 2026)**
+
+*(Just swap `[https://drive.google.com/file/d/1ZyJxqQNU](https://drive.google.com/file/d/1ZyJxqQNU)` with the full share URL from your Drive so the Demo Video link isn't truncated!)*[cite: 6, 7]
