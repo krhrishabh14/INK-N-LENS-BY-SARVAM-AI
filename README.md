@@ -178,4 +178,4 @@ Built by **Hrishabh Kumar** ([`@krhrishabh14`](https://www.google.com/search?q=h
 
 **Sarvam Year-End Hackathon (Dec 25–30, 2026)**
 
-*(Just swap `[https://drive.google.com/file/d/1ZyJxqQNU](https://drive.google.com/file/d/1ZyJxqQNU)` with the full share URL from your Drive so the Demo Video link isn't truncated!)*[cite: 6, 7]
+(https://drive.google.com/file/d/1ZyJxqQNU)` with the full share URL from your Drive so the Demo Video link 
