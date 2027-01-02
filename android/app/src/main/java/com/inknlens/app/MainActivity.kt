@@ -238,7 +238,8 @@ class MainActivity : Activity() {
         if (!pageCrashed) web.saveState(outState)
     }
 
-    /** Only Android 12 and older call this. */
+    /** For Android 12 and older. Newer versions use the callback registered in onCreate, which lint does not see. */
+    @SuppressLint("GestureBackNavigation")
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() = goBack()
 

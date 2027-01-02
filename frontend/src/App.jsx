@@ -1170,8 +1170,7 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
           <span className="sep">·</span>
           <span>Ink n Lens</span>
           <span className="sep">·</span>
-          <a href="/privacy.html">Privacy</a>
-          <a href="/terms.html">Terms</a>
+          <span><a href="/privacy.html">Privacy</a> <a href="/terms.html">Terms</a></span>
         </footer>
 
         <div id={MINI_PLAYER_SLOT} />
