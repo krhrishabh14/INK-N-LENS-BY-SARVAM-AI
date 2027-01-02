@@ -80,7 +80,6 @@ def _prune_audio_dir() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    billing.init_billing_db()
     _prune_audio_dir()
     yield
     if _sarvam_instance is not None:

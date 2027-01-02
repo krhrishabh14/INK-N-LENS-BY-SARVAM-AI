@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 import hmac
 import json
@@ -35,14 +36,23 @@ FREE_CREDITS = int(os.getenv("FREE_CREDITS", "30"))
 router = APIRouter(prefix="/billing", tags=["billing"])
 
 
+_ready: set[str] = set()
+
+
+@contextmanager
 def _db():
     """Balances live next to the accounts: in Postgres when DATABASE_URL is set, otherwise in SQLite."""
-    return auth.connect(DB_PATH)
+    target = auth._database_url() or str(DB_PATH)
+    if target not in _ready:
+        init_billing_db()
+        _ready.add(target)
+    with auth.connect(DB_PATH) as run:
+        yield run
 
 
 def init_billing_db() -> None:
     row_id = "BIGSERIAL PRIMARY KEY" if auth._database_url() else "INTEGER PRIMARY KEY AUTOINCREMENT"
-    with _db() as run:
+    with auth.connect(DB_PATH) as run:
         run(
             "CREATE TABLE IF NOT EXISTS wallets (user_id TEXT PRIMARY KEY, credits INTEGER NOT NULL, "
             "updated_at DOUBLE PRECISION NOT NULL)"
