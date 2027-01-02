@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, getToken, setToken } from "./api.js";
 import { BrandMark } from "./icons.jsx";
 import Scene3D from "./Scene3D.jsx";
+import { useFocusTrap } from "./ui.jsx";
 
 // Google does not allow its sign-in inside an embedded web view, so the Android app offers password login only.
 const IN_ANDROID_APP =
@@ -91,11 +92,16 @@ export default function AuthGate({
   const bypassGate = allowGuest || skipGate || nonBlocking;
   const canEnterApp = state.status === "in" || bypassGate;
 
+  const card = useRef(null);
+  useFocusTrap(card, forceAuth && canEnterApp && !isAuthenticated);
+
   const authCard = (
     <div
+      ref={card}
       className="auth-card"
       role={forceAuth ? "dialog" : undefined}
       aria-modal={forceAuth || undefined}
+      aria-label={forceAuth ? "Sign in to Ink n Lens" : undefined}
     >
       <Scene3D />
       <div className="auth-brand">

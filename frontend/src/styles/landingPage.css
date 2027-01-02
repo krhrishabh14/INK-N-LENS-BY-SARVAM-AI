@@ -506,3 +506,15 @@
     transition: none;
   }
 }
+
+/* Flex gap is missing before Chrome 84; see the same block in index.css. */
+@supports (not (appearance: none)) and (not (inset: 0)) {
+  .inl-header-inner > * + *, .inl-brand > * + *, .inl-nav-links > * + *, .inl-nav > * + * { margin-left: 10px; }
+  .inl-cta-row > *, .inl-lang-pills > *, .inl-cta-band > *, .inl-footer-inner > * { margin: 4px; }
+}
+
+/* Fingers need 44px. */
+@media (max-width: 767px), (pointer: coarse) {
+  .inl-btn-ghost, .inl-lang-pill { min-height: 44px; }
+  .inl-btn-icon { min-width: 44px; }
+}

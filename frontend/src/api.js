@@ -161,7 +161,11 @@ export async function checkHealth({ signal } = {}) {
   }
 }
 
+// Private windows and some web views block localStorage. Values then last until the page is closed.
+const memory = new Map();
+
 export function loadStorage(key, fallback) {
+  if (memory.has(key)) return memory.get(key);
   try {
     const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : fallback;
@@ -173,7 +177,10 @@ export function loadStorage(key, fallback) {
 export function saveStorage(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
-  } catch {}
+    memory.delete(key);
+  } catch {
+    memory.set(key, value);
+  }
 }
 
 export const form = (fields) => {
@@ -184,8 +191,18 @@ export const form = (fields) => {
 
 /** Poll a long-running job until the backend says it is done. */
 export async function poll(path, onStatus, alive) {
+  let dropped = 0;
   for (let i = 0; i < 120 && alive(); i++) {
-    const data = await api(path);
+    let data;
+    try {
+      data = await api(path);
+      dropped = 0;
+    } catch (err) {
+      // The job keeps running on the server, so ride out a short loss of connection.
+      if (err.status || ++dropped > 3) throw err;
+      await new Promise((r) => setTimeout(r, 5000));
+      continue;
+    }
     onStatus(data.status);
     if (data.done) return data;
     await new Promise((r) => setTimeout(r, 5000));

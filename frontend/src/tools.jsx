@@ -19,6 +19,8 @@ import {
   Select,
   SlidingTabs,
   StepTracker,
+  isOptionOf,
+  useStoredState,
   useTask,
   VOICE_LANGS,
 } from "./ui.jsx";
@@ -328,8 +330,8 @@ function Dictate({ setPage, notify }) {
 }
 
 function Bulbul({ page, notify }) {
-  const [language, setLanguage] = useState("en-IN");
-  const [speaker, setSpeaker] = useState(() => defaultVoiceFor("en-IN"));
+  const [language, setLanguage] = useStoredState("ink-n-lens-bulbul-language", "en-IN", isOptionOf(VOICE_LANGS));
+  const [speaker, setSpeaker] = useState(() => defaultVoiceFor(language));
   const [pace, setPace] = useState(1.0);
   const [audio, setAudio] = useState("");
   const [spoken, setSpoken] = useState("");
@@ -341,6 +343,15 @@ function Bulbul({ page, notify }) {
   const handleLanguage = (nextLang) => {
     setLanguage(nextLang);
     setSpeaker(defaultVoiceFor(nextLang));
+  };
+
+  const readAloud = async () => {
+    setAudio(""); setSpoken(""); setStep(0);
+    const text = (await inLanguage(page.slice(0, 1800), language, setStep)).slice(0, 2400);
+    setSpoken(text);
+    setStep(2);
+    setAudio((await api("/sarvam/bulbul", { text, language, speaker, pace })).audio);
+    setStep(3);
   };
 
   return (
@@ -358,24 +369,17 @@ function Bulbul({ page, notify }) {
         icon="volume"
         busyLabel="Synthesizing…"
         disabled={!page.trim()}
-        onClick={async () => {
-          setAudio(""); setSpoken(""); setStep(0);
-          try {
-            const text = (await inLanguage(page.slice(0, 1800), language, setStep)).slice(0, 2400);
-            setSpoken(text);
-            setStep(2);
-            setAudio((await api("/sarvam/bulbul", { text, language, speaker, pace })).audio);
-            setStep(3);
-          } catch (e) {
-            setStep(-1);
-            throw e;
-          }
-        }}
+        onClick={readAloud}
       >
         Read my page aloud
       </Run>
-      {step >= 0 && <StepTracker steps={["Detect language", "Translate", "Synthesize voice"]} current={step} />}
-      <Player b64={audio} filename={`ink-n-lens-${language}.mp3`} />
+      <StepTracker
+        steps={["Detect language", "Translate", "Synthesize voice"]}
+        current={step}
+        task={task}
+        onRetry={() => task.run(readAloud)}
+      />
+      <Player b64={audio} title="Your page, read by Bulbul" filename={`ink-n-lens-${language}.mp3`} />
       <Output text={spoken} notify={notify} filename="ink-n-lens-spoken-text.txt" />
     </>
   );
@@ -480,6 +484,15 @@ function DocumentAI({ setPage, notify }) {
   const [out, setOut] = useState("");
   const task = useTask();
 
+  const parse = async () => {
+    setOut(""); setStatus("uploading");
+    const { job_id } = await api("/sarvam/documents", form({ file, language }));
+    setStatus("queued");
+    const done = await poll(`/sarvam/documents/${job_id}`, setStatus, task.alive);
+    if (!done.text) throw new Error(`Document job ${done.status}.`);
+    setOut(done.text);
+  };
+
   const stepIndex = !task.busy && out ? 3 : !status || status === "uploading" ? 0 : status.includes("complet") ? 2 : 1;
 
   return (
@@ -498,21 +511,16 @@ function DocumentAI({ setPage, notify }) {
         task={task}
         icon="doc"
         disabled={!file}
-        onClick={async () => {
-          setOut(""); setStatus("uploading");
-          const { job_id } = await api("/sarvam/documents", form({ file, language }));
-          const done = await poll(`/sarvam/documents/${job_id}`, setStatus, task.alive);
-          if (!done.text) throw new Error(`Document job ${done.status}.`);
-          setOut(done.text);
-        }}
+        onClick={parse}
       >
         Parse with Sarvam Vision
       </Run>
-      {(task.busy || out) && (
-        <>
-          <StepTracker steps={["Upload", `Parse (${status || "queued"})`, "Extract Markdown"]} current={stepIndex} />
-        </>
-      )}
+      <StepTracker
+        steps={["Upload", stepIndex === 1 ? `Parse (${status})` : "Parse", "Extract Markdown"]}
+        current={status ? stepIndex : -1}
+        task={task}
+        onRetry={file ? () => task.run(parse) : undefined}
+      />
       <Output text={out} onUse={setPage} notify={notify} filename="ink-n-lens-parsed.md" />
       {out && (
         <p className="note wide">Tip: send the extracted text to your page, then switch to Mayura / Translate or Story + Quiz.</p>
@@ -529,6 +537,30 @@ function VoiceAgent({ page }) {
   const [step, setStep] = useState(-1);
   const task = useTask();
   const hosted = safeDownloadUrl(import.meta.env.VITE_VOICE_AGENT_URL);
+
+  const speak = async (reply) => {
+    setStep(2);
+    setAudio((await api("/sarvam/bulbul", { text: reply.slice(0, 2400), language, speaker: defaultVoiceFor(language) })).audio);
+    setStep(3);
+  };
+  const ask = async () => {
+    setAudio(""); setStep(0);
+    const { text } = await api("/sarvam/saaras", form({ file, mode: "transcribe" }));
+    const next = [...turns, { role: "user", content: text }];
+    const name = LANGS.find(([c]) => c === language)?.[1] || "English";
+    setStep(1);
+    const { reply } = await api("/sarvam/chat", {
+      context: page,
+      messages: [...next.slice(0, -1), { role: "user", content: `${text}\n(Reply in ${name}, in under 60 words, plain text.)` }],
+    });
+    setTurns([...next, { role: "assistant", content: reply }]);
+    setFile(null);
+    await speak(reply);
+  };
+  // Once the answer is in the conversation only its voice can have failed, so ask nothing twice.
+  const retry = step === 2 && turns.length
+    ? () => task.run(() => speak(turns[turns.length - 1].content))
+    : file && (() => task.run(ask));
 
   return (
     <>
@@ -568,32 +600,12 @@ function VoiceAgent({ page }) {
         task={task}
         icon="send"
         disabled={!file}
-        onClick={async () => {
-          setStep(0);
-          try {
-            const { text } = await api("/sarvam/saaras", form({ file, mode: "transcribe" }));
-            const next = [...turns, { role: "user", content: text }];
-            const name = LANGS.find(([c]) => c === language)?.[1] || "English";
-            setStep(1);
-            const { reply } = await api("/sarvam/chat", {
-              context: page,
-              messages: [...next.slice(0, -1), { role: "user", content: `${text}\n(Reply in ${name}, in under 60 words, plain text.)` }],
-            });
-            setTurns([...next, { role: "assistant", content: reply }]);
-            setFile(null);
-            setStep(2);
-            setAudio((await api("/sarvam/bulbul", { text: reply.slice(0, 2400), language, speaker: defaultVoiceFor(language) })).audio);
-            setStep(3);
-          } catch (e) {
-            setStep(-1);
-            throw e;
-          }
-        }}
+        onClick={ask}
       >
         Send my question
       </Run>
-      {step >= 0 && <StepTracker steps={["1. Saaras (STT)", "2. Sarvam 105B", "3. Bulbul (TTS)"]} current={step} />}
-      <Player b64={audio} filename="ink-n-lens-reply.mp3" />
+      <StepTracker steps={["1. Saaras (STT)", "2. Sarvam 105B", "3. Bulbul (TTS)"]} current={step} task={task} onRetry={retry} />
+      <Player b64={audio} title="Voice Agent reply" filename="ink-n-lens-reply.mp3" />
     </>
   );
 }
@@ -617,6 +629,26 @@ function ContentStudio({ page }) {
   const swap = () => {
     setSource(target);
     setTarget(source);
+  };
+
+  const startDub = async () => {
+    setUrl(""); setStatus("uploading");
+    const { job_id } = await api("/sarvam/dubbing", form({ file, source, target }));
+    setStatus("queued");
+    const done = await poll(`/sarvam/dubbing/${job_id}`, setStatus, dub.alive);
+    const downloadUrl = safeDownloadUrl(done.url);
+    if (!downloadUrl) throw new Error(done.error || "Dubbing returned an invalid download link.");
+    setUrl(downloadUrl);
+  };
+  const dubStep = url ? 2 : !status ? -1 : status === "uploading" ? 0 : 1;
+
+  const startClone = async () => {
+    setAudio(""); setCloneStep(0);
+    const language = target === "or-IN" ? "od-IN" : target;
+    const text = (await inLanguage(page.slice(0, 700), language, setCloneStep)).slice(0, 1000);
+    setCloneStep(2);
+    setAudio((await api("/sarvam/clone", form({ file: sample, text, language, consent }))).audio);
+    setCloneStep(3);
   };
 
   return (
@@ -658,18 +690,17 @@ function ContentStudio({ page }) {
             task={dub}
             icon="film"
             disabled={!file}
-            onClick={async () => {
-              setUrl(""); setStatus("uploading");
-              const { job_id } = await api("/sarvam/dubbing", form({ file, source, target }));
-              const done = await poll(`/sarvam/dubbing/${job_id}`, setStatus, dub.alive);
-              const downloadUrl = safeDownloadUrl(done.url);
-              if (!downloadUrl) throw new Error(done.error || "Dubbing returned an invalid download link.");
-              setUrl(downloadUrl);
-            }}
+            onClick={startDub}
           >
             Start dubbing
           </Run>
-          {dub.busy && <p className="note wide">Status: <b>{status || "uploading"}</b> — this can take a few minutes.</p>}
+          <StepTracker
+            steps={["Upload", dubStep === 1 ? `Dub (${status})` : "Dub"]}
+            current={dubStep}
+            task={dub}
+            onRetry={file ? () => dub.run(startDub) : undefined}
+          />
+          {dub.busy && <p className="note wide">This can take a few minutes.</p>}
           {url && (
             <div className="player-card wide">
               <a className="run" style={{ textDecoration: "none", minHeight: 38, padding: "8px 18px" }} href={url} target="_blank" rel="noopener noreferrer">
@@ -693,24 +724,17 @@ function ContentStudio({ page }) {
             task={clone}
             icon="mic"
             disabled={!sample || !consent || !page.trim()}
-            onClick={async () => {
-              setAudio(""); setCloneStep(0);
-              try {
-                const language = target === "or-IN" ? "od-IN" : target;
-                const text = (await inLanguage(page.slice(0, 700), language, setCloneStep)).slice(0, 1000);
-                setCloneStep(2);
-                setAudio((await api("/sarvam/clone", form({ file: sample, text, language, consent }))).audio);
-                setCloneStep(3);
-              } catch (e) {
-                setCloneStep(-1);
-                throw e;
-              }
-            }}
+            onClick={startClone}
           >
             Clone voice &amp; read page
           </Run>
-          {cloneStep >= 0 && <StepTracker steps={["Detect", "Translate (700 chars)", "Clone & speak"]} current={cloneStep} />}
-          <Player b64={audio} filename="ink-n-lens-cloned.mp3" />
+          <StepTracker
+            steps={["Detect", "Translate (700 chars)", "Clone & speak"]}
+            current={cloneStep}
+            task={clone}
+            onRetry={sample && consent ? () => clone.run(startClone) : undefined}
+          />
+          <Player b64={audio} title="Your page in the cloned voice" filename="ink-n-lens-cloned.mp3" />
         </>
       )}
       </div>
