@@ -4,10 +4,14 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import AudioPlayer, { MINI_PLAYER_SLOT } from "./AudioPlayer.jsx";
+import Quiz from "./Quiz.jsx";
+import { htmlLang, ReaderControls, StoryBody, useReaderPrefs } from "./Reader.jsx";
 import Scene3D from "./Scene3D.jsx";
 import {
   API_BASE,
@@ -18,11 +22,10 @@ import {
   form,
   loadStorage,
   saveStorage,
-  plainText,
 } from "./api.js";
 import { SAMPLE_PAGE, SAMPLE_RESULT } from "./demoData.js";
 import { Icon } from "./icons.jsx";
-import { TOOLS } from "./tools.jsx";
+import { TOOL_CATEGORIES, TOOLS } from "./tools.jsx";
 import { PanelIcon, ProfileMenu, SARVAM_PRODUCT_DETAILS, Sidebar } from "./Shell.jsx";
 import LandingRoute from "./pages/LandingRoute.jsx";
 import {
@@ -34,17 +37,20 @@ import {
   getVoicesFor,
   hasVoiceSupport,
   INDIAN_LANG_GROUPS,
+  isOptionOf,
+  isStoryLanguage,
   RangeSlider,
-  Quiz,
   Run,
   Select,
   SlidingTabs,
   STORY_LENGTHS,
   STORY_MODES,
   Toast,
+  useStoredState,
 } from "./ui.jsx";
 
-const BookAudio = lazy(() => import("./BookAudio.jsx"));
+const loadBookAudio = () => import("./BookAudio.jsx");
+const BookAudio = lazy(loadBookAudio);
 const Plans = lazy(() => import("./Plans.jsx"));
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -89,11 +95,18 @@ const ROTATING_LANGUAGES = [
   ["ଓଡ଼ିଆ", "or"],
 ];
 
-const SARVAM_ALL_PRODUCTS = TOOLS.map(([id, name, blurb]) => ({
+const SARVAM_ALL_PRODUCTS = TOOLS.map(([id, name, blurb, , , , category]) => ({
   id,
+  category,
   name: SARVAM_PRODUCT_DETAILS[id]?.name || name,
   detail: SARVAM_PRODUCT_DETAILS[id]?.detail || blurb,
 }));
+
+const CATEGORY_TABS = TOOL_CATEGORIES.map(([id, label]) => [
+  id,
+  label,
+  id === "all" ? TOOLS.length : TOOLS.filter((tool) => tool[6] === id).length,
+]);
 
 function uniqueRecentStories(entries) {
   if (!Array.isArray(entries)) return [];
@@ -170,95 +183,10 @@ function validAudioUrl(value) {
   }
 }
 
-function NarrationPlayer({ url, filename }) {
-  const audioRef = useRef(null);
-  const [audioState, setAudioState] = useState("idle");
-
-  const classifyAudioError = (error) => {
-    if (error?.name === "NotAllowedError") return "autoplay-blocked";
-    const code = audioRef.current?.error?.code;
-    if (code === 3 || error?.name === "EncodingError") return "decode-error";
-    if ([2, 4].includes(code) || ["NetworkError", "NotSupportedError"].includes(error?.name)) {
-      return "media-error";
-    }
-    return "playback-error";
-  };
-
-  useEffect(() => {
-    setAudioState(url ? "loading" : "idle");
-  }, [url]);
-
-  if (!url) return null;
-
-  const retry = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    setAudioState("loading");
-    audio.load();
-    audio.play()?.catch((err) => {
-      if (err?.name !== "AbortError") setAudioState(classifyAudioError(err));
-    });
-  };
-
-  const messages = {
-    idle: "",
-    loading: "Loading audio…",
-    buffering: "Buffering audio…",
-    playing: "Playing audio.",
-    ready: "Audio ready — press Play.",
-    finished: "Playback finished.",
-    "autoplay-blocked": "Browser blocked playback. Press Play or retry.",
-    "decode-error": "Could not decode audio. Retry loading.",
-    "media-error": "Could not load audio. Check connection and retry.",
-    "playback-error": "Playback failed. Retry.",
-  };
-
-  const canRetry = [
-    "autoplay-blocked",
-    "decode-error",
-    "media-error",
-    "playback-error",
-  ].includes(audioState);
-
-  return (
-    <div className="player-card wide">
-      <audio
-        ref={audioRef}
-        controls
-        preload="metadata"
-        src={url}
-        aria-label="Story narration audio"
-        onLoadStart={() => setAudioState("loading")}
-        onWaiting={() => setAudioState("buffering")}
-        onStalled={() => setAudioState("buffering")}
-        onCanPlay={() => setAudioState((s) => (s === "playing" ? s : "ready"))}
-        onPlaying={() => setAudioState("playing")}
-        onPause={(e) => {
-          if (!e.currentTarget.ended && !e.currentTarget.error) setAudioState("ready");
-        }}
-        onEnded={() => setAudioState("finished")}
-        onError={(e) =>
-          setAudioState(e.currentTarget.error?.code === 3 ? "decode-error" : "media-error")
-        }
-      />
-      <Mp3Button key={url} src={url} filename={filename} />
-      <span className="note" role="status" aria-live="polite">
-        {messages[audioState]}
-      </span>
-      {canRetry && (
-        <button type="button" className="chip" onClick={retry}>
-          <Icon name="volume" size={14} />
-          <span>Retry audio</span>
-        </button>
-      )}
-    </div>
-  );
-}
-
-function Story({ page, setPageWithUndo, canUndo, onUndo, notify, isGuest, onRequireAuth }) {
-  const [language, setLanguage] = useState("en-IN");
-  const [mode, setMode] = useState("story_and_quiz");
-  const [length, setLength] = useState("medium");
+function Story({ reader, page, setPageWithUndo, canUndo, onUndo, notify, isGuest, onRequireAuth }) {
+  const [language, setLanguage] = useStoredState("ink-n-lens-story-language", "en-IN", isStoryLanguage);
+  const [mode, setMode] = useStoredState("ink-n-lens-story-style", "story_and_quiz", isOptionOf(STORY_MODES));
+  const [length, setLength] = useStoredState("ink-n-lens-story-length", "medium", isOptionOf(STORY_LENGTHS));
   const [file, setFile] = useState(null);
   const [fileError, setFileError] = useState("");
   const [result, setResult] = useState(null);
@@ -303,16 +231,6 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify, isGuest, onRequ
   currentInputsRef.current = { page, file, language, mode, length };
 
   const voiceDrawerOpen = voiceOpen && hasVoiceSupport(resultLang);
-  const paragraphs = useMemo(
-    () =>
-      plainText(result?.story)
-        .split(/\n\s*\n/)
-        .map((p) => p.trim())
-        .filter(Boolean),
-    [result?.story]
-  );
-  const hasLatinDropCap = /^[A-Za-z]/.test(paragraphs[0] || "");
-
   useEffect(() => {
     setSpeaker(defaultVoiceFor(resultLang));
   }, [resultLang]);
@@ -480,6 +398,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify, isGuest, onRequ
           }}
           placeholder="Paste a book excerpt, essay, study notes, or drop a file below…"
           aria-label="Your page"
+          dir="auto"
         />
         <div className="manuscript-footer">
           <div className="stat-group">
@@ -566,6 +485,7 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify, isGuest, onRequ
                 setNarrationUrl("");
               }}
               title={item.story.slice(0, 140)}
+              lang={htmlLang(item.language)}
             >
               {item.label}
             </button>
@@ -590,11 +510,8 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify, isGuest, onRequ
             <span className="model-badge">{resultLang}</span>
           </div>
 
-          <div className={`story-body ${hasLatinDropCap ? "has-latin-drop-cap" : ""}`}>
-            {paragraphs.map((p, idx) => (
-              <p key={idx}>{p}</p>
-            ))}
-          </div>
+          <ReaderControls reader={reader} />
+          <StoryBody text={result.story} language={resultLang} reader={reader} />
 
           <div className="action-strip">
             <button type="button" className="chip" onClick={() => setPageWithUndo(result.story)}>
@@ -678,7 +595,17 @@ function Story({ page, setPageWithUndo, canUndo, onUndo, notify, isGuest, onRequ
           </div>
 
           <ErrorAlert message={narrateTask.error} onDismiss={narrateTask.clearError} />
-          <NarrationPlayer key={narrationUrl} url={narrationUrl} filename="ink-n-lens-narration.mp3" />
+          {narrateTask.busy && (
+            <div className="note-box" role="status">
+              <span className="dots" aria-hidden="true"><i /><i /><i /></span>
+              <span>Synthesizing narration… long stories can take a few minutes.</span>
+            </div>
+          )}
+          {narrationUrl && (
+            <AudioPlayer src={narrationUrl} title="Story narration">
+              <Mp3Button key={narrationUrl} src={narrationUrl} filename="ink-n-lens-narration.mp3" />
+            </AudioPlayer>
+          )}
           <Quiz key={resultKey} quiz={result.quiz} />
         </div>
       )}
@@ -704,7 +631,7 @@ function RotatingWord() {
   const previous = prevIndex !== null ? ROTATING_LANGUAGES[prevIndex] : null;
 
   return (
-    <span className="word-slot" aria-live="polite">
+    <span className="word-slot">
       {previous && prevIndex !== index && (
         <span className="word-item out" key={`out-${prevIndex}-${index}`} lang={previous[1]} aria-hidden="true">
           {previous[0]}
@@ -714,6 +641,40 @@ function RotatingWord() {
         {current[0]}
       </span>
     </span>
+  );
+}
+
+const BANNERS = {
+  offline: "You are offline. Your page is saved on this device.",
+  down: "Cannot reach the Ink n Lens server. Trying again in the background.",
+  reconnecting: "Reconnecting…",
+  waking: "Waking the server. This can take up to a minute.",
+};
+
+/** Hangs below the top bar instead of pushing the page down. */
+function ConnectionBanner({ kind, onRetry }) {
+  const [dismissed, setDismissed] = useState("");
+  useEffect(() => {
+    if (!kind) setDismissed("");
+  }, [kind]);
+  const shown = kind && kind !== dismissed;
+  return (
+    <div className="connection-slot" role="status">
+      {shown && (
+        <div className={`connection-banner ${kind}`}>
+          {kind === "offline" || kind === "down"
+            ? <Icon name="alert" size={16} />
+            : <span className="spinner" aria-hidden="true" />}
+          <span className="error-msg">{BANNERS[kind]}</span>
+          {(kind === "offline" || kind === "down") && (
+            <button type="button" className="btn-secondary" onClick={onRetry}>Retry</button>
+          )}
+          <button type="button" className="error-dismiss" onClick={() => setDismissed(kind)} aria-label="Dismiss">
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -743,6 +704,11 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
     () => typeof window !== "undefined" && window.innerWidth > SIDEBAR_BREAKPOINT && loadStorage(SIDEBAR_STORAGE_KEY, true)
   );
   const [deskTab, setDeskTab] = useState("page");
+  const [bookMounted, setBookMounted] = useState(false);
+  const [category, setCategory] = useState("all");
+  const reader = useReaderPrefs();
+  const deskStage = useRef(null);
+  const deskHeight = useRef(0);
   const [toast, setToast] = useState("");
   const toastTimer = useRef(null);
   const themeFadeTimer = useRef(null);
@@ -752,6 +718,9 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
     typeof document !== "undefined" && document.documentElement.dataset.theme === "dark" ? "dark" : "light"
   );
   const [health, setHealth] = useState({ state: "checking", latencyMs: null, info: null });
+  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine !== false);
+  const [slowStart, setSlowStart] = useState(false);
+  const [wasDown, setWasDown] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => saveStorage(PAGE_STORAGE_KEY, page), 350);
@@ -836,14 +805,15 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
     });
   }, []);
 
-  const probe = useCallback(async () => {
+  const probe = useCallback(async ({ quiet = false } = {}) => {
     healthController.current?.abort();
     const controller = new AbortController();
     healthController.current = controller;
-    setHealth((h) => ({ ...h, state: "checking" }));
+    if (!quiet) setHealth((h) => ({ ...h, state: "checking" }));
     try {
       const res = await checkHealth({ signal: controller.signal });
       if (healthController.current !== controller) return;
+      setWasDown(!res.ok);
       setHealth({
         state: res.ok ? "ok" : "down",
         latencyMs: res.latencyMs,
@@ -856,9 +826,80 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
 
   // Defer initial health probe slightly so it doesn't compete with first paint or INP.
   useEffect(() => {
-    const timer = setTimeout(probe, 250);
+    const timer = setTimeout(() => probe(), 250);
     return () => clearTimeout(timer);
   }, [probe]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      setOnline(true);
+      probe();
+    };
+    const onOffline = () => setOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [probe]);
+
+  // While the server is down, keep checking without changing what is on screen.
+  useEffect(() => {
+    if (health.state !== "down") return undefined;
+    const timer = setInterval(() => {
+      if (!document.hidden && !healthController.current) probe({ quiet: true });
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [health.state, probe]);
+
+  useEffect(() => {
+    setSlowStart(false);
+    if (health.state !== "checking") return undefined;
+    const timer = setTimeout(() => setSlowStart(true), 5000);
+    return () => clearTimeout(timer);
+  }, [health.state]);
+
+  const banner = !online
+    ? "offline"
+    : health.state === "down"
+    ? "down"
+    : health.state === "checking" && wasDown
+    ? "reconnecting"
+    : slowStart
+    ? "waking"
+    : "";
+
+  // Mount book search while the reader is idle on the desk, so switching to it is instant.
+  useEffect(() => {
+    if (view !== "desk" || bookMounted) return undefined;
+    const timer = setTimeout(() => {
+      loadBookAudio().then(() => setBookMounted(true)).catch(() => {});
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [view, bookMounted]);
+
+  const switchDesk = useCallback((next) => {
+    deskHeight.current = deskStage.current?.offsetHeight || 0;
+    if (next === "book") setBookMounted(true);
+    setDeskTab(next);
+  }, []);
+
+  // Glide from the old pane's height to the new one. Only height and opacity are animated:
+  // a transform here would unpin the phone's fixed Generate bar, which lives inside the pane.
+  useLayoutEffect(() => {
+    const stage = deskStage.current;
+    const from = deskHeight.current;
+    deskHeight.current = 0;
+    if (!stage?.animate || !from || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    stage.getAnimations?.().forEach((running) => running.cancel()); // a quick second tap
+    const to = stage.offsetHeight;
+    if (Math.abs(to - from) < 2) return;
+    stage.animate(
+      [{ height: `${from}px`, overflow: "hidden" }, { height: `${to}px`, overflow: "hidden" }],
+      { duration: 220, easing: "cubic-bezier(.2, .65, .25, 1)" }
+    );
+  }, [deskTab]);
 
   const selectView = useCallback((nextId) => {
     const resolved = VALID_VIEWS.has(nextId) ? nextId : "landing";
@@ -935,7 +976,7 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
     <div className={sideOpen ? "frame side-open" : "frame"}>
       <Sidebar open={sideOpen} active={view} onSelect={selectView} onClose={toggleSide} />
       {sideOpen && <div className="side-backdrop" onClick={toggleSide} aria-hidden="true" />}
-      <main className="app-shell">
+      <main className={view === "desk" && deskTab === "page" ? "app-shell has-dock" : "app-shell"}>
         <div className="topbar">
           <div className="topbar-left">
             {!sideOpen && (
@@ -956,8 +997,9 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
             <button
               type="button"
               className={`status-pill ${health.state}`}
-              onClick={probe}
+              onClick={() => probe()}
               title={statusTitle}
+              aria-label={`${statusLabel}. Check again`}
             >
               <span className="status-dot" />
               <span>{statusLabel}</span>
@@ -971,6 +1013,7 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
               onPlans={() => selectView("plans")}
             />
           </div>
+          <ConnectionBanner kind={banner} onRetry={() => probe()} />
         </div>
 
         {view === "home" && (
@@ -981,11 +1024,20 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
                 <p className="note">Choose a Sarvam AI workflow or open Story desk to start from a manuscript.</p>
               </div>
             </div>
-            <div className="sarvam-catalog-grid">
-              {SARVAM_ALL_PRODUCTS.map((item) => (
+            <SlidingTabs
+              mode="toggle"
+              items={CATEGORY_TABS}
+              value={category}
+              onChange={setCategory}
+              className="cat-tabs"
+              tabClassName="cat-tab"
+              ariaLabel="Tool category"
+            />
+            <div className="sarvam-catalog-grid" key={category}>
+              {SARVAM_ALL_PRODUCTS.filter((item) => category === "all" || item.category === category).map((item) => (
                 <button
                   type="button"
-                  className={`sarvam-catalog-item ${view === item.id ? "is-active" : ""}`}
+                  className="sarvam-catalog-item"
                   key={item.id}
                   onClick={() => selectView(item.id)}
                 >
@@ -1014,12 +1066,12 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
               ["book", "Search a Book"],
             ]}
             value={deskTab}
-            onChange={setDeskTab}
+            onChange={switchDesk}
             className="subtabs desk-mode-tabs"
             tabClassName="subtab"
             ariaLabel="Reader mode"
           />
-          <div className="desk-mode-stage">
+          <div className="desk-mode-stage" ref={deskStage}>
             <div
               id="reader-mode-panel-page"
               className={`desk-pane ${deskTab === "page" ? "is-active" : "is-inactive"}`}
@@ -1029,6 +1081,7 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
               aria-labelledby="reader-mode-tab-page"
             >
               <Story
+                reader={reader}
                 page={page}
                 setPageWithUndo={setPageWithUndo}
                 canUndo={history.length > 0}
@@ -1046,12 +1099,13 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
               role="tabpanel"
               aria-labelledby="reader-mode-tab-book"
             >
-              {deskTab === "book" && (
-                <Suspense fallback={<div className="note">Loading book search…</div>}>
+              {bookMounted && (
+                <Suspense fallback={<div className="note book-loading">Loading book search…</div>}>
                   <BookAudio
+                    reader={reader}
                     onSendToPage={(text) => {
                       sendToPage(text);
-                      setDeskTab("page");
+                      switchDesk("page");
                     }}
                     notify={notify}
                     isGuest={isGuest}
@@ -1115,6 +1169,7 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
           <span>Ink n Lens</span>
         </footer>
 
+        <div id={MINI_PLAYER_SLOT} />
         <Toast message={toast} />
       </main>
     </div>

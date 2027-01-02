@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { copyToClipboard, countWords, downloadText, formatBytes, formatTime, plainText, toWav } from "./api.js";
+import {
+  copyToClipboard, countWords, downloadText, formatBytes, formatTime, loadStorage, plainText, saveStorage, toWav,
+} from "./api.js";
+import AudioPlayer, { pauseAudio } from "./AudioPlayer.jsx";
 import { Icon } from "./icons.jsx";
 
 export const STORY_MODES = [
@@ -137,6 +140,53 @@ export const hasVoiceSupport = (lang) => Boolean(VOICE_MAP[lang]);
 export const getVoicesFor = (lang) => VOICE_MAP[lang] || VOICE_MAP["en-IN"];
 export const defaultVoiceFor = (lang) => getVoicesFor(lang)[0][0];
 
+export const isStoryLanguage = (v) => ALL_INDIAN_LANGS.some(([id]) => id === v);
+export const isOptionOf = (options) => (v) => options.some(([id]) => id === v);
+
+/** State remembered on this device. A saved value that no longer passes isValid is ignored. */
+export function useStoredState(key, fallback, isValid) {
+  const [value, setValue] = useState(() => {
+    const saved = loadStorage(key, fallback);
+    return isValid(saved) ? saved : fallback;
+  });
+  const set = useCallback((next) => {
+    setValue(next);
+    saveStorage(key, next);
+  }, [key]);
+  return [value, set];
+}
+
+const FOCUSABLE = "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), iframe";
+
+/**
+ * Keeps keyboard focus inside an open dialog or drawer, and gives it back when that closes.
+ * `opener` is a selector for when the button that opened it was replaced in the meantime.
+ */
+export function useFocusTrap(ref, active, opener) {
+  useEffect(() => {
+    if (!active || !ref.current) return undefined;
+    const box = ref.current;
+    const before = document.activeElement;
+    const items = () => Array.from(box.querySelectorAll(FOCUSABLE)).filter((el) => el.getClientRects().length);
+    items()[0]?.focus({ preventScroll: true });
+    const onKeyDown = (e) => {
+      if (e.key !== "Tab") return;
+      const all = items();
+      if (!all.length) return;
+      const edge = e.shiftKey ? all[0] : all[all.length - 1];
+      if (document.activeElement !== edge && box.contains(document.activeElement)) return;
+      e.preventDefault();
+      (e.shiftKey ? all[all.length - 1] : all[0]).focus();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      const back = before?.isConnected && before !== document.body ? before : opener && document.querySelector(opener);
+      back?.focus?.({ preventScroll: true });
+    };
+  }, [ref, active, opener]);
+}
+
 export const Select = ({ label, value, onChange, options = LANGS, groups }) => (
   <label className="field">
     <span>{label}</span>
@@ -228,6 +278,14 @@ export function SlidingTabs({
   useLayoutEffect(() => {
     measure();
   }, [measure, items.length]);
+
+  // In a bar that scrolls sideways, bring the chosen tab into view without moving the page.
+  useEffect(() => {
+    const el = btnRefs.current.get(value);
+    const wrap = wrapRef.current;
+    if (!el || !wrap || wrap.scrollWidth <= wrap.clientWidth) return;
+    wrap.scrollTo({ left: el.offsetLeft - (wrap.clientWidth - el.offsetWidth) / 2 });
+  }, [value]);
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -437,29 +495,48 @@ export const Player = ({ b64, url, filename = "ink-n-lens-audio.mp3", autoPlay =
   const src = b64 ? `data:audio/wav;base64,${b64}` : url;
   if (!src) return null;
   return (
-    <div className="player-card wide">
-      <audio controls autoPlay={autoPlay} src={src} aria-label={title} title={title} />
+    <AudioPlayer src={src} title={title} autoPlay={autoPlay}>
       <Mp3Button key={src} src={src} filename={filename} />
-    </div>
+    </AudioPlayer>
   );
 };
 
-export const StepTracker = ({ steps, current }) => (
-  <div className="steps-track wide" role="status" aria-live="polite">
-    {steps.map((label, idx) => {
-      const state = idx < current ? "done" : idx === current ? "active" : "";
-      return (
-        <span key={label} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <span className={`step-node ${state}`}>
-            {state === "done" && <Icon name="check" size={13} />}
-            {label}
-          </span>
-          {idx < steps.length - 1 && <span className="step-sep" aria-hidden="true">→</span>}
-        </span>
-      );
-    })}
-  </div>
-);
+/**
+ * Progress of a task with several stages. `current` is the running step, or steps.length when all are done.
+ * After a failure it stays on the step that failed and offers onRetry.
+ */
+export const StepTracker = ({ steps, current, task, onRetry }) => {
+  const finished = current >= steps.length;
+  const failed = !task.busy && Boolean(task.error) && !finished;
+  if (current < 0 || !(task.busy || failed || finished)) return null;
+  const summary = finished
+    ? "All steps done."
+    : `Step ${current + 1} of ${steps.length}, ${steps[current]}: ${failed ? "failed" : "in progress"}.`;
+  return (
+    <div className="steps-track wide">
+      <span className="sr-only" role="status">{summary}</span>
+      <ol aria-label="Progress">
+        {steps.map((label, idx) => {
+          const state = idx < current ? "done" : idx > current ? "" : failed ? "failed" : "active";
+          return (
+            <li key={idx} className={`step-node ${state}`} aria-current={idx === current ? "step" : undefined}>
+              {state === "done" && <Icon name="check" size={13} />}
+              {state === "failed" && <Icon name="alert" size={13} />}
+              {state === "active" && <span className="spinner" aria-hidden="true" />}
+              <span>{label}</span>
+            </li>
+          );
+        })}
+      </ol>
+      {failed && onRetry && (
+        <button type="button" className="chip" onClick={onRetry}>
+          <Icon name="refresh" size={14} />
+          <span>Try again</span>
+        </button>
+      )}
+    </div>
+  );
+};
 
 /** Styled drag-and-drop file picker with selected file pill. */
 export function DropZone({ file, onFile, accept, title, subtitle, className = "" }) {
@@ -526,6 +603,7 @@ export function AudioPicker({ file, onFile, maxSeconds = MAX_REC_SECONDS, title 
 
   async function start() {
     setError("");
+    pauseAudio(); // so a playing narration is not recorded
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const parts = [];
@@ -580,7 +658,7 @@ export function AudioPicker({ file, onFile, maxSeconds = MAX_REC_SECONDS, title 
         )}
       </div>
       {previewUrl && !recording && (
-        <audio controls src={previewUrl} aria-label={title} title={title} style={{ width: "100%", height: 36 }} />
+        <AudioPlayer src={previewUrl} title={title} mini={false} />
       )}
       {error && <ErrorAlert message={error} />}
     </div>
@@ -607,100 +685,6 @@ export function Toast({ message }) {
     <div className={`toast ${open ? "is-open" : ""}`} role="status" aria-live="polite">
       <Icon name="check" size={15} />
       <span>{rendered}</span>
-    </div>
-  );
-}
-
-const OPTION_KEYS = ["A", "B", "C", "D", "E", "F"];
-
-/** Active-recall quiz. Remount (via key) to reset answers for a new story. */
-export function Quiz({ quiz = [] }) {
-  const [picked, setPicked] = useState({});
-  if (!quiz.length) return null;
-  const answeredCount = quiz.filter((_, i) => picked[i] !== undefined).length;
-  const score = quiz.filter((q, i) => picked[i] === q.answer).length;
-  const allAnswered = answeredCount === quiz.length;
-
-  return (
-    <div className="quiz-section">
-      <div className="quiz-header">
-        <div className="quiz-title">
-          <Icon name="award" size={18} />
-          <h3>Active-recall quiz</h3>
-        </div>
-        <span className="model-badge">{answeredCount} / {quiz.length} answered</span>
-      </div>
-
-      <div className="quiz-progress-track" aria-hidden="true">
-        <div className="quiz-progress-fill" style={{ width: `${(answeredCount / quiz.length) * 100}%` }} />
-      </div>
-
-      {quiz.map((q, i) => {
-        const chosen = picked[i];
-        const isRight = allAnswered && chosen === q.answer;
-        return (
-          <div className="quiz-card" key={i} style={{ "--stagger": i }}>
-            <div className="quiz-q">
-              <span className="quiz-num">{i + 1}</span>
-              {q.question}
-            </div>
-            <div className="options">
-              {(q.options || []).map((o, idx) => {
-                let cls = "option-btn";
-                if (allAnswered) {
-                  if (o === q.answer) cls += " right";
-                  else if (chosen === o) cls += " wrong";
-                }
-                return (
-                  <button
-                    key={`${i}-${idx}-${o}`}
-                    type="button"
-                    disabled={chosen !== undefined}
-                    onClick={() => setPicked((current) => ({ ...current, [i]: o }))}
-                    className={cls}
-                  >
-                    <span className="option-key">{OPTION_KEYS[idx] || idx + 1}</span>
-                    <span>{o}</span>
-                  </button>
-                );
-              })}
-            </div>
-            {allAnswered && chosen !== undefined && (
-              <div className={`quiz-explain ${isRight ? "ok" : "bad"}`}>
-                <Icon name={isRight ? "check" : "alert"} size={15} />
-                <span role="status" aria-live="polite">
-                  {isRight ? "Correct." : `Incorrect. The correct answer is ${q.answer}.`}
-                  {q.explanation ? ` ${q.explanation}` : ""}
-                </span>
-              </div>
-            )}
-          </div>
-        );
-      })}
-
-      {allAnswered && (
-        <div className={`score-banner ${score === quiz.length ? "perfect" : ""}`}>
-          <div className="score-main">
-            <Icon name="award" size={22} />
-            <div>
-              <div className="score-num">
-                Score: {score} / {quiz.length} ({Math.round((score / quiz.length) * 100)}%)
-              </div>
-              <div className="note">
-                {score === quiz.length
-                  ? "Perfect recall — you nailed every question!"
-                  : score >= quiz.length / 2
-                  ? "Solid grasp! Review the notes above to sharpen the rest."
-                  : "Give the story another read and retry for a higher score."}
-              </div>
-            </div>
-          </div>
-          <button type="button" className="chip" onClick={() => setPicked({})}>
-            <Icon name="refresh" size={14} />
-            <span>Retry quiz</span>
-          </button>
-        </div>
-      )}
     </div>
   );
 }

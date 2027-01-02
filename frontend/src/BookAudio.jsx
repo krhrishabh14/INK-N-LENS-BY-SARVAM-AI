@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { API_BASE, api, countWords, downloadText, loadStorage, saveStorage, plainText } from "./api.js";
+import { API_BASE, api, countWords, downloadText, loadStorage, saveStorage } from "./api.js";
+import AudioPlayer from "./AudioPlayer.jsx";
 import { Icon } from "./icons.jsx";
+import Quiz from "./Quiz.jsx";
+import { ReaderControls, StoryBody } from "./Reader.jsx";
 import {
   CopyButton,
   Mp3Button,
@@ -10,12 +13,14 @@ import {
   hasVoiceSupport,
   INDIAN_LANG_GROUPS,
   RangeSlider,
-  Quiz,
   Run,
   Select,
   StepTracker,
   STORY_LENGTHS,
   STORY_MODES,
+  isOptionOf,
+  isStoryLanguage,
+  useStoredState,
 } from "./ui.jsx";
 
 const BOOK_RECENT_KEY = "ink-n-lens-recent-books";
@@ -122,108 +127,7 @@ function BookCover({ coverUrl, title }) {
   );
 }
 
-function BookAudioPlayer({ url, autoPlay, filename }) {
-  const audioRef = useRef(null);
-  const [audioState, setAudioState] = useState("loading");
-
-  const reportPlaybackFailure = (error) => {
-    if (error?.name === "NotAllowedError") {
-      setAudioState("autoplay-blocked");
-      return;
-    }
-    if (error?.name === "AbortError") return;
-    const code = audioRef.current?.error?.code;
-    if (code === 3 || error?.name === "EncodingError") setAudioState("decode-error");
-    else if ([2, 4].includes(code) || ["NetworkError", "NotSupportedError"].includes(error?.name)) setAudioState("media-error");
-    else setAudioState("playback-error");
-  };
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return undefined;
-    setAudioState("loading");
-
-    if (autoPlay) {
-      let active = true;
-      try {
-        const playPromise = audio.play();
-        playPromise?.catch((error) => {
-          if (active) reportPlaybackFailure(error);
-        });
-      } catch (error) {
-        if (active) reportPlaybackFailure(error);
-      }
-      return () => {
-        active = false;
-      };
-    }
-    return undefined;
-  }, [url, autoPlay]);
-
-  const retryPlayback = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    setAudioState("loading");
-    audio.load();
-    try {
-      const playPromise = audio.play();
-      playPromise?.catch(reportPlaybackFailure);
-    } catch (error) {
-      reportPlaybackFailure(error);
-    }
-  };
-
-  const onMediaError = (event) => {
-    const code = event.currentTarget.error?.code;
-    setAudioState(code === 3 ? "decode-error" : "media-error");
-  };
-
-  const stateMessages = {
-    loading: "Loading audio…",
-    buffering: "Buffering audio…",
-    playing: "Playing audio.",
-    ready: "Audio ready.",
-    finished: "Playback finished.",
-    "autoplay-blocked": "Your browser blocked autoplay. Press Play, or retry audio.",
-    "decode-error": "This audio could not be decoded. Retry loading it.",
-    "media-error": "Audio could not be loaded. Check your connection and retry.",
-    "playback-error": "Audio could not start. Retry playback.",
-  };
-  const canRetry = ["autoplay-blocked", "decode-error", "media-error", "playback-error"].includes(audioState);
-
-  if (!url) return null;
-
-  return (
-    <div className="player-card wide">
-      <audio
-        ref={audioRef}
-        controls
-        src={url}
-        aria-label="Book story narration audio"
-        onLoadStart={() => setAudioState("loading")}
-        onWaiting={() => setAudioState("buffering")}
-        onStalled={() => setAudioState("buffering")}
-        onCanPlay={() => setAudioState("ready")}
-        onPlaying={() => setAudioState("playing")}
-        onPause={(event) => {
-          if (!event.currentTarget.ended && !event.currentTarget.error) setAudioState("ready");
-        }}
-        onEnded={() => setAudioState("finished")}
-        onError={onMediaError}
-      />
-      <Mp3Button key={url} src={url} filename={filename} />
-      <span className="note" role="status" aria-live="polite">{stateMessages[audioState]}</span>
-      {canRetry && (
-        <button type="button" className="chip" onClick={retryPlayback}>
-          <Icon name="volume" size={14} />
-          <span>Retry audio</span>
-        </button>
-      )}
-    </div>
-  );
-}
-
-export default function BookAudio({ onSendToPage, notify, isGuest, onRequireAuth }) {
+export default function BookAudio({ reader, onSendToPage, notify, isGuest, onRequireAuth }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [searched, setSearched] = useState(false);
@@ -231,10 +135,10 @@ export default function BookAudio({ onSendToPage, notify, isGuest, onRequireAuth
   const [selected, setSelected] = useState(null);
   const [chapterHint, setChapterHint] = useState("");
 
-  const [language, setLanguage] = useState("en-IN");
-  const [length, setLength] = useState("medium");
-  const [style, setStyle] = useState("cinematic");
-  const [speaker, setSpeaker] = useState(() => defaultVoiceFor("en-IN"));
+  const [language, setLanguage] = useStoredState("ink-n-lens-book-language", "en-IN", isStoryLanguage);
+  const [length, setLength] = useStoredState("ink-n-lens-book-length", "medium", isOptionOf(STORY_LENGTHS));
+  const [style, setStyle] = useStoredState("ink-n-lens-book-style", "cinematic", isOptionOf(BOOK_STYLES));
+  const [speaker, setSpeaker] = useState(() => defaultVoiceFor(language));
   const [pace, setPace] = useState(1.0);
   const [autoPlayAudio, setAutoPlayAudio] = useState(true);
 
@@ -284,11 +188,6 @@ export default function BookAudio({ onSendToPage, notify, isGuest, onRequireAuth
   const currentOptionsRef = useRef(null);
   currentOptionsRef.current = { query, language, length, style, speaker, pace, chapterHint };
 
-  const paragraphs = useMemo(
-    () => plainText(storyData?.story).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean),
-    [storyData?.story]
-  );
-  const hasLatinDropCap = /^[A-Za-z]/.test(paragraphs[0] || "");
   const storyWords = useMemo(() => countWords(storyData?.story || ""), [storyData?.story]);
   const listenMins = Math.max(1, Math.round(storyWords / 145));
 
@@ -427,20 +326,25 @@ export default function BookAudio({ onSendToPage, notify, isGuest, onRequireAuth
         if (audio) {
           setStep(2);
           notify?.("Audio story ready!");
-        } else {
-          setStep(-1);
-        }
+        } // otherwise the tracker stays on the narration step and offers a retry
       } else {
         setStep(2);
         notify?.("Book story ready!");
       }
     } catch (err) {
       if (storyController.current !== controller || controller.signal.aborted) return;
-      setStep(-1);
       throw err;
     } finally {
       if (storyController.current === controller) storyController.current = null;
     }
+  };
+
+  const narrateAgain = () => {
+    setAutoPlayAudio(true);
+    setStep(1);
+    narrateTask.run(async (controller) => {
+      if (await narrateText(storyData.story, storyData.language || language, speaker, pace, controller)) setStep(2);
+    });
   };
 
   const canGenerate = Boolean(selected?.title || query.trim());
@@ -651,16 +555,16 @@ export default function BookAudio({ onSendToPage, notify, isGuest, onRequireAuth
           : `Read "${(selected?.title || query.trim() || "book").slice(0, 28)}" as a story`}
       </Run>
 
-      {step >= 0 && (
-        <StepTracker
-          steps={
-            hasVoiceSupport(language)
-              ? ["Craft audio story (Sarvam 105B)", "Narrate (Bulbul v4 Pro)"]
-              : ["Craft story (Sarvam 105B)"]
-          }
-          current={step}
-        />
-      )}
+      <StepTracker
+        steps={
+          hasVoiceSupport(language)
+            ? ["Craft audio story (Sarvam 105B)", "Narrate (Bulbul v4 Pro)"]
+            : ["Craft story (Sarvam 105B)"]
+        }
+        current={step}
+        task={{ busy: buildTask.busy || narrateTask.busy, error: step === 1 ? narrateTask.error : buildTask.error }}
+        onRetry={step === 1 ? narrateAgain : () => buildTask.run((controller) => generateAndListen(null, controller))}
+      />
 
       {recentBooks.length > 0 && !buildTask.busy && (
         <div className="recent-bar">
@@ -724,11 +628,15 @@ export default function BookAudio({ onSendToPage, notify, isGuest, onRequireAuth
               <span>Preparing narration…</span>
             </div>
           )}
-          <BookAudioPlayer
-            url={audioUrl}
-            autoPlay={autoPlayAudio}
-            filename={`${(storyData.title || "book").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-audio-story.mp3`}
-          />
+          {audioUrl && (
+            <AudioPlayer src={audioUrl} autoPlay={autoPlayAudio} title={storyData.chapter_title || storyData.title}>
+              <Mp3Button
+                key={audioUrl}
+                src={audioUrl}
+                filename={`${(storyData.title || "book").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-audio-story.mp3`}
+              />
+            </AudioPlayer>
+          )}
 
           <div className="action-strip">
             <button type="button" className="chip" onClick={() => onSendToPage(storyData.story)}>
@@ -755,11 +663,7 @@ export default function BookAudio({ onSendToPage, notify, isGuest, onRequireAuth
                 type="button"
                 className="chip"
                 disabled={narrateTask.busy || buildTask.busy}
-                onClick={() => {
-                  setAutoPlayAudio(true);
-                  narrateTask.run((controller) =>
-                    narrateText(storyData.story, storyData.language || language, speaker, pace, controller));
-                }}
+                onClick={narrateAgain}
               >
                 <Icon name="volume" size={14} />
                 <span>{narrateTask.busy ? "Narrating…" : "Play audio (Bulbul)"}</span>
@@ -767,11 +671,8 @@ export default function BookAudio({ onSendToPage, notify, isGuest, onRequireAuth
             )}
           </div>
 
-          <div className={`story-body ${hasLatinDropCap ? "has-latin-drop-cap" : ""}`}>
-            {paragraphs.map((p, idx) => (
-              <p key={idx}>{p}</p>
-            ))}
-          </div>
+          <ReaderControls reader={reader} />
+          <StoryBody text={storyData.story} language={storyData.language || language} reader={reader} />
 
           <Quiz key={storyKey} quiz={storyData.quiz} />
 

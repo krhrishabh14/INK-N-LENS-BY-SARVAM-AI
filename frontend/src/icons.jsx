@@ -240,6 +240,18 @@ export const Icon = ({ name, size = 18, strokeWidth = 1.75, className = "" }) =>
           <rect width="12" height="12" x="6" y="6" rx="2" fill="currentColor" stroke="none" />
         </svg>
       );
+    case "play":
+      return (
+        <svg {...p}>
+          <path d="M7 4.5v15l12-7.5-12-7.5Z" fill="currentColor" />
+        </svg>
+      );
+    case "pause":
+      return (
+        <svg {...p}>
+          <path d="M8 5v14M16 5v14" strokeWidth="4" />
+        </svg>
+      );
     case "send":
       return (
         <svg {...p}>

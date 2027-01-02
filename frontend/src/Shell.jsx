@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { fetchWallet } from "./api.js";
 import { BrandMark, Icon } from "./icons.jsx";
 import { TOOL_CATEGORIES, TOOLS } from "./tools.jsx";
+import { useFocusTrap } from "./ui.jsx";
 
 export const SARVAM_PRODUCT_DETAILS = {
   "105b": {
@@ -57,9 +58,28 @@ export const PanelIcon = () => (
   </svg>
 );
 
+const DRAWER = "(max-width: 960px)";
+
 /** The left-hand list: home catalog first, then story desk and tools in collapsible groups. */
 export function Sidebar({ open, active, onSelect, onClose }) {
   const [folded, setFolded] = useState({});
+  const box = useRef(null);
+  // On narrow screens the list is a drawer over the page; on wide ones it sits beside it.
+  const [drawer, setDrawer] = useState(() => window.matchMedia(DRAWER).matches);
+  useEffect(() => {
+    const query = window.matchMedia(DRAWER);
+    const update = () => setDrawer(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  const modal = open && drawer;
+  useFocusTrap(box, modal, '[aria-controls="sidebar"]');
+  useEffect(() => {
+    if (!modal) return undefined;
+    const onKeyDown = (e) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [modal, onClose]);
 
   const item = (id, name, icon, color, title) => (
     <button
@@ -77,7 +97,14 @@ export function Sidebar({ open, active, onSelect, onClose }) {
   );
 
   return (
-    <aside id="sidebar" className={open ? "sidebar open" : "sidebar"} aria-label="Tools">
+    <aside
+      id="sidebar"
+      ref={box}
+      className={open ? "sidebar open" : "sidebar"}
+      aria-label="Tools"
+      role={modal ? "dialog" : undefined}
+      aria-modal={modal || undefined}
+    >
       <div className="side-head">
         <BrandMark size={28} />
         <strong>Ink <em>n</em> Lens</strong>
@@ -113,6 +140,7 @@ export function Sidebar({ open, active, onSelect, onClose }) {
 export function ProfileMenu({ user, onSignOut, theme, onToggleTheme, docsUrl, onPlans }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef(null);
+  const avatar = useRef(null);
   const name = user?.name || "Guest";
   const contact = user?.email || user?.phone || "";
   const [credits, setCredits] = useState(null);
@@ -128,7 +156,9 @@ export function ProfileMenu({ user, onSignOut, theme, onToggleTheme, docsUrl, on
   useEffect(() => {
     if (!open) return;
     const close = (e) => {
-      if (e.type === "keydown" ? e.key === "Escape" : !wrap.current.contains(e.target)) setOpen(false);
+      if (e.type === "keydown" ? e.key !== "Escape" : wrap.current.contains(e.target)) return;
+      setOpen(false);
+      if (e.type === "keydown") avatar.current.focus();
     };
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", close);
@@ -140,7 +170,7 @@ export function ProfileMenu({ user, onSignOut, theme, onToggleTheme, docsUrl, on
 
   return (
     <div className="profile" ref={wrap}>
-      <button type="button" className="avatar" aria-expanded={open} aria-label="Account menu" onClick={() => setOpen(!open)}>
+      <button type="button" ref={avatar} className="avatar" aria-expanded={open} aria-label="Account menu" onClick={() => setOpen(!open)}>
         {Array.from(name.trim())[0]?.toUpperCase()}
       </button>
       {open && (
