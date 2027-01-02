@@ -4,6 +4,7 @@ import AudioPlayer from "./AudioPlayer.jsx";
 import { Icon } from "./icons.jsx";
 import Quiz from "./Quiz.jsx";
 import { ReaderControls, StoryBody } from "./Reader.jsx";
+import ReportButton from "./Report.jsx";
 import {
   CopyButton,
   Mp3Button,
@@ -669,6 +670,7 @@ export default function BookAudio({ reader, onSendToPage, notify, isGuest, onReq
                 <span>{narrateTask.busy ? "Narrating…" : "Play audio (Bulbul)"}</span>
               </button>
             )}
+            {!isGuest && <ReportButton key={storyKey} kind="book story" text={storyData.story} />}
           </div>
 
           <ReaderControls reader={reader} />

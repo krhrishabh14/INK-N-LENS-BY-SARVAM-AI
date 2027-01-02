@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, form, poll, plainText } from "./api.js";
 import { Icon } from "./icons.jsx";
+import ReportButton from "./Report.jsx";
 import {
   ALL_INDIAN_LANGS,
   Area,
@@ -109,6 +110,7 @@ function Sarvam105B({ page, setPage, notify }) {
                     <button type="button" className="chip" onClick={() => setPage(m.content)}>
                       <Icon name="arrowUp" size={13} /> To page
                     </button>
+                    <ReportButton kind="chat" text={m.content} />
                   </div>
                 )}
               </div>
@@ -588,6 +590,9 @@ function VoiceAgent({ page }) {
             {turns.map((m, i) => (
               <div key={i} className={`chat-msg ${m.role}`}>
                 <div className="chat-bubble">{m.role === "assistant" ? plainText(m.content) : m.content}</div>
+                {m.role === "assistant" && (
+                  <div className="chat-msg-actions"><ReportButton kind="voice agent" text={m.content} /></div>
+                )}
               </div>
             ))}
           </div>
@@ -633,7 +638,7 @@ function ContentStudio({ page }) {
 
   const startDub = async () => {
     setUrl(""); setStatus("uploading");
-    const { job_id } = await api("/sarvam/dubbing", form({ file, source, target }));
+    const { job_id } = await api("/sarvam/dubbing", form({ file, source, target, consent }));
     setStatus("queued");
     const done = await poll(`/sarvam/dubbing/${job_id}`, setStatus, dub.alive);
     const downloadUrl = safeDownloadUrl(done.url);
@@ -650,6 +655,15 @@ function ContentStudio({ page }) {
     setAudio((await api("/sarvam/clone", form({ file: sample, text, language, consent }))).audio);
     setCloneStep(3);
   };
+
+  const consentBox = (
+    <label className={`wide consent-box ${consent ? "checked" : ""}`}>
+      <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+      <span>
+        <b>Voice consent required:</b> This is my voice, or I have explicit permission from the speaker to clone it.
+      </span>
+    </label>
+  );
 
   return (
     <>
@@ -686,10 +700,11 @@ function ContentStudio({ page }) {
               subtitle="MP3, WAV, MP4, MOV up to 25 MB"
             />
           </div>
+          {consentBox}
           <Run
             task={dub}
             icon="film"
-            disabled={!file}
+            disabled={!file || !consent}
             onClick={startDub}
           >
             Start dubbing
@@ -698,7 +713,7 @@ function ContentStudio({ page }) {
             steps={["Upload", dubStep === 1 ? `Dub (${status})` : "Dub"]}
             current={dubStep}
             task={dub}
-            onRetry={file ? () => dub.run(startDub) : undefined}
+            onRetry={file && consent ? () => dub.run(startDub) : undefined}
           />
           {dub.busy && <p className="note wide">This can take a few minutes.</p>}
           {url && (
@@ -707,6 +722,7 @@ function ContentStudio({ page }) {
                 <Icon name="download" size={15} />
                 <span>Download dubbed audio</span>
               </a>
+              <ReportButton key={url} kind="dubbing" />
             </div>
           )}
         </>
@@ -714,12 +730,7 @@ function ContentStudio({ page }) {
         <>
           <Select label="Target language for your page" value={target} onChange={setTarget} options={DUB_LANGS} />
           <AudioPicker file={sample} onFile={setSample} maxSeconds={15} />
-          <label className={`wide consent-box ${consent ? "checked" : ""}`}>
-            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-            <span>
-              <b>Voice consent required:</b> This is my voice, or I have explicit permission from the speaker to clone it.
-            </span>
-          </label>
+          {consentBox}
           <Run
             task={clone}
             icon="mic"
@@ -735,6 +746,7 @@ function ContentStudio({ page }) {
             onRetry={sample && consent ? () => clone.run(startClone) : undefined}
           />
           <Player b64={audio} title="Your page in the cloned voice" filename="ink-n-lens-cloned.mp3" />
+          {audio && <div className="wide row"><ReportButton key={audio} kind="voice clone" text={page.slice(0, 700)} /></div>}
         </>
       )}
       </div>
@@ -832,7 +844,7 @@ function Cowork({ page, notify }) {
           {loading ? <><span className="spinner" aria-hidden="true" />Running Cowork...</> : "Run with Sarvam API"}
         </button>
       </div>
-      <Output text={resultText || brief} notify={notify} filename="cowork-output.txt" />
+      <Output text={resultText || brief} notify={notify} filename="cowork-output.txt" reportAs={resultText ? "cowork" : ""} />
     </>
   );
 }

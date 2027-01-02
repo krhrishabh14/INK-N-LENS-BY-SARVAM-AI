@@ -62,6 +62,11 @@ def _format_api_error(body: object) -> str:
     return text or "Upstream request failed."
 
 
+def upstream_status(code: int | None) -> int:
+    """A rejected or unpaid server key must not look like the reader's own session (401) or credits (402)."""
+    return 502 if not code or code in (401, 402, 403) else code
+
+
 @functools.lru_cache(maxsize=1)
 def client() -> SarvamAI:
     key = os.getenv("SARVAM_API_KEY", "").strip()
@@ -79,11 +84,12 @@ def safe(fn):
         except HTTPException:
             raise
         except ApiError as exc:
-            raise HTTPException(exc.status_code or 502, f"Sarvam: {_format_api_error(exc.body)}") from exc
+            raise HTTPException(upstream_status(exc.status_code), f"Sarvam: {_format_api_error(exc.body)}") from exc
         except httpx.HTTPError as exc:
             raise HTTPException(502, f"Upstream network error: {exc}") from exc
         except Exception as exc:
-            raise HTTPException(502, f"{type(exc).__name__}: {exc}") from exc
+            logger.exception("%s failed", fn.__name__)
+            raise HTTPException(502, "Something went wrong. Please try again.") from exc
     return wrapper
 
 
@@ -149,7 +155,7 @@ def chat(body: ChatIn):
 # 2. Token Factory -----------------------------------------------------------
 class TokenFactoryIn(BaseModel):
     prompt: str = Field(min_length=1)
-    model: str = "gemma4"
+    model: Literal["gemma4", "glm5.3", "deepseekv4.1-flash-1214", "qwen38-27b"] = "gemma4"
 
 
 @router.post("/token-factory/complete")
@@ -410,7 +416,11 @@ def document_status(job_id: str):
 # 10. Content Studio ---------------------------------------------------------
 @router.post("/dubbing")
 @safe
-def dubbing_start(file: UploadFile = File(...), source: str = Form("en-IN"), target: str = Form("hi-IN")):
+def dubbing_start(
+    file: UploadFile = File(...), source: str = Form("en-IN"), target: str = Form("hi-IN"), consent: bool = Form(False),
+):
+    if not consent:  # dubbing clones the speaker's voice
+        raise HTTPException(400, "Confirm you have permission to clone this voice.")
     name, data, ctype = read_upload(file)
     job = client().dubbing.create(
         source_language_code=source, target_language_codes=[target],

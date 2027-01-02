@@ -2,6 +2,13 @@ export const API_BASE = (import.meta.env.VITE_API_BASE_URL || "https://ink-n-len
   .trim()
   .replace(/\/+$/, "");
 
+/**
+ * True inside the Android app. Google Play allows selling digital goods there only through its own
+ * billing, and Google blocks its sign-in in web views, so the app shows neither.
+ */
+export const IN_ANDROID_APP =
+  typeof navigator !== "undefined" && navigator.userAgent.includes("InkNLensAndroid");
+
 // Story generation (with its retry) and long narrations can outlast the default.
 const SLOW_PATHS = ["/process", "/books/story", "/narrate"];
 const METERED_PATHS = new Set(["/process", "/books/story", "/narrate"]);
@@ -115,7 +122,13 @@ export async function api(
       typeof data.detail === "string"
         ? data.detail
         : billing
-        ? `Out of free credits: this needs ${billing.requiredCredits} and you have ${billing.balance}. See Plans for more, or wait for the daily refill (5:30 am IST).`
+        ? `Out of free credits: this needs ${billing.requiredCredits} and you have ${billing.balance}. ${
+            IN_ANDROID_APP ? "Wait" : "See Plans for more, or wait"
+          } for the daily refill (5:30 am IST).`
+        : data.detail?.code === "PLAN_REQUIRED"
+        ? IN_ANDROID_APP
+          ? "Epic stories are not included in your account. Pick a shorter length."
+          : data.detail.message
         : data.detail
         ? JSON.stringify(data.detail)
         : "";
@@ -181,6 +194,16 @@ export function saveStorage(key, value) {
   } catch {
     memory.set(key, value);
   }
+}
+
+/** Forget everything this app keeps on the device. */
+export function clearStorage() {
+  memory.clear();
+  try {
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith("ink-n-lens"))
+      .forEach((key) => localStorage.removeItem(key));
+  } catch {}
 }
 
 export const form = (fields) => {

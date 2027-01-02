@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  copyToClipboard, countWords, downloadText, formatBytes, formatTime, loadStorage, plainText, saveStorage, toWav,
+  copyToClipboard, countWords, downloadText, formatBytes, formatTime, IN_ANDROID_APP, loadStorage, plainText, saveStorage, toWav,
 } from "./api.js";
 import AudioPlayer, { pauseAudio } from "./AudioPlayer.jsx";
 import { Icon } from "./icons.jsx";
+import ReportButton from "./Report.jsx";
 
 export const STORY_MODES = [
   ["story_and_quiz", "Story + Quiz"],
@@ -16,7 +17,7 @@ export const STORY_LENGTHS = [
   ["short", "Short (~300w)"],
   ["medium", "Medium (~550w)"],
   ["long", "Long (~900w)"],
-  ["epic", "Epic (~2,000–2,500w) · Plans"],
+  ["epic", `Epic (~2,000–2,500w)${IN_ANDROID_APP ? "" : " · Plans"}`],
 ];
 
 /** All 11 languages supported by Bulbul TTS & core Sarvam APIs. */
@@ -430,7 +431,8 @@ export function CopyButton({ text, label = "Copy", notify }) {
   );
 }
 
-export const Output = ({ text, onUse, notify, filename = "ink-n-lens-output.txt" }) => {
+/** A tool's text result. `reportAs` names the tool in reports; pass "" for text that is not AI output. */
+export const Output = ({ text, onUse, notify, filename = "ink-n-lens-output.txt", reportAs = filename.replace(/^ink-n-lens-|\.\w+$/g, "").slice(0, 40) }) => {
   if (!text) return null;
   // Parsed documents are saved as Markdown, so leave those as they are.
   if (!filename.endsWith(".md")) text = plainText(text);
@@ -458,6 +460,7 @@ export const Output = ({ text, onUse, notify, filename = "ink-n-lens-output.txt"
               <span>Send to my page</span>
             </button>
           )}
+          {reportAs && <ReportButton key={text} kind={reportAs} text={text} />}
         </div>
         <span className="output-meta">{words} {words === 1 ? "word" : "words"}</span>
       </div>

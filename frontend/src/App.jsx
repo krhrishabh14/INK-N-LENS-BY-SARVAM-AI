@@ -25,8 +25,9 @@ import {
 } from "./api.js";
 import { SAMPLE_PAGE, SAMPLE_RESULT } from "./demoData.js";
 import { Icon } from "./icons.jsx";
+import ReportButton from "./Report.jsx";
 import { TOOL_CATEGORIES, TOOLS } from "./tools.jsx";
-import { PanelIcon, ProfileMenu, SARVAM_PRODUCT_DETAILS, Sidebar } from "./Shell.jsx";
+import { PanelIcon, PLANS_LABEL, ProfileMenu, SARVAM_PRODUCT_DETAILS, Sidebar } from "./Shell.jsx";
 import LandingRoute from "./pages/LandingRoute.jsx";
 import {
   CopyButton,
@@ -564,6 +565,7 @@ function Story({ reader, page, setPageWithUndo, canUndo, onUndo, notify, isGuest
                 <span>Voice {pace.toFixed(1)}×</span>
               </button>
             )}
+            {!result.sample && !isGuest && <ReportButton key={resultKey} kind="story" text={result.story} />}
           </div>
 
           <div
@@ -934,7 +936,7 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
     if (view === "landing") return "Overview";
     if (view === "home") return "Home";
     if (view === "desk") return "Story desk";
-    if (view === "plans") return "Upgrade plans";
+    if (view === "plans") return PLANS_LABEL;
     return TOOLS.find(([id]) => id === view)?.[1] || "Home";
   }, [view]);
 
@@ -1167,6 +1169,9 @@ export default function App({ user, onSignOut, isGuest = false, onRequireAuth })
           <span>Made with Sarvam AI</span>
           <span className="sep">·</span>
           <span>Ink n Lens</span>
+          <span className="sep">·</span>
+          <a href="/privacy.html">Privacy</a>
+          <a href="/terms.html">Terms</a>
         </footer>
 
         <div id={MINI_PLAYER_SLOT} />

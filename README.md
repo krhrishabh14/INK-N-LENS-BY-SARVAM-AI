@@ -27,7 +27,7 @@
 2. Tap the downloaded file. If Android asks, allow your browser to install apps.
 3. Tap **Install**, then open **Ink n Lens**.
 
-The app opens the live web app, so it needs an internet connection. Log in with email or phone and a password (Google sign-in is not available in the app). This is a debug build for testing: to update, uninstall the old app first. The source is in [`android/`](android/).
+The app opens the live web app, so it needs an internet connection. Log in with email or phone and a password (Google sign-in is not available in the app). This is a debug build for testing: to update, uninstall the old app first. The source is in [`android/`](android/), and [`android/PLAY_STORE.md`](android/PLAY_STORE.md) covers publishing.
 
 ---
 

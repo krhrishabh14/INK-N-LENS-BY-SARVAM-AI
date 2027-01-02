@@ -19,8 +19,8 @@ async def call_sarvam(client: httpx.AsyncClient, path: str, **kwargs) -> dict:
         resp.raise_for_status()
         return resp.json()
     except httpx.HTTPStatusError as exc:
-        # A rejected server key must not look like the user's session expiring (401).
+        # A rejected or unpaid server key must not look like the user's own session (401) or credits (402).
         code = exc.response.status_code
-        raise HTTPException(502 if code in (401, 403) else code, f"Sarvam error: {exc.response.text[:300]}") from exc
+        raise HTTPException(502 if code in (401, 402, 403) else code, f"Sarvam error: {exc.response.text[:300]}") from exc
     except (httpx.HTTPError, ValueError) as exc:
         raise HTTPException(502, "Could not reach Sarvam. Please try again.") from exc

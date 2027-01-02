@@ -11,6 +11,7 @@ from typing import Any, Optional
 import uuid
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
@@ -19,14 +20,14 @@ from pydantic import BaseModel, Field
 from sarvamai.core.api_error import ApiError
 
 try:
-    from backend.sarvam_adapters import MAX_UPLOAD, _format_api_error, router as sarvam_router
+    from backend.sarvam_adapters import MAX_UPLOAD, _format_api_error, upstream_status, router as sarvam_router
     from backend.sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, STORY_LENGTHS, STORY_MODES, SarvamClient
-    from backend import auth, billing
+    from backend import account, auth, billing
     from backend.routers import cowork, voice_agent
 except ModuleNotFoundError:
-    from sarvam_adapters import MAX_UPLOAD, _format_api_error, router as sarvam_router
+    from sarvam_adapters import MAX_UPLOAD, _format_api_error, upstream_status, router as sarvam_router
     from sarvam_client import DEFAULT_SPEAKERS, LANGUAGE_NAMES, STORY_LENGTHS, STORY_MODES, SarvamClient
-    import auth, billing
+    import account, auth, billing
     from routers import cowork, voice_agent
 
 logger = logging.getLogger(__name__)
@@ -90,15 +91,11 @@ app = FastAPI(title="Ink n Lens API", version="1.2.0", lifespan=lifespan)
 
 # Explicit origins only (avoid "*" with allow_credentials=True)
 DEFAULT_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:5174",
-    "http://127.0.0.1:5174",
-    "http://localhost:5175",
-    "http://127.0.0.1:5175",
     "https://ink-n-lens-by-sarvam-ai.vercel.app",
     "https://ink-n-lens.vercel.app",
 ]
+if not os.getenv("RENDER"):  # Render sets this on the live server, which has no business with local pages
+    DEFAULT_ORIGINS += [f"http://{host}:{port}" for host in ("localhost", "127.0.0.1") for port in (5173, 5174, 5175)]
 extra_origins = [
     origin.strip().rstrip("/")
     for origin in os.getenv("CORS_ORIGINS", "").split(",")
@@ -138,7 +135,7 @@ def _sanitize_audio_filename(requested: Optional[str]) -> str:
     return f"{stem or 'narration'}_{uuid.uuid4().hex}.wav"
 
 
-def _reserve_for_user(request: Request, cost: int, reason: str) -> tuple[Optional[str], int]:
+async def _reserve_for_user(request: Request, cost: int, reason: str) -> tuple[Optional[str], int]:
     """Reserve credits when user auth is attached; returns (user_id, reserved_cost)."""
     try:
         user_id = billing.get_user_id(request)
@@ -147,29 +144,32 @@ def _reserve_for_user(request: Request, cost: int, reason: str) -> tuple[Optiona
         # when running in unauthenticated/no-auth mode.
         return None, 0
     idem = request.headers.get("Idempotency-Key")
-    billing.reserve_credits(user_id, cost, reason, idempotency_key=idem)
+    await run_in_threadpool(billing.reserve_credits, user_id, cost, reason, idem)
     return user_id, cost
 
 
-def _require_plan_for_epic(request: Request, length: str) -> None:
+async def _require_plan_for_epic(request: Request, length: str) -> None:
     user = getattr(request.state, "user", None)  # None only when sign-in is turned off
-    if length == "epic" and user and not billing.epic_unlocked(user["id"]):
+    if length == "epic" and user and not await run_in_threadpool(billing.epic_unlocked, user["id"]):
         raise HTTPException(
             status_code=403,
-            detail="Epic stories are part of the upgrade plans. Open Upgrade plans, or pick a shorter length.",
+            detail={
+                "code": "PLAN_REQUIRED",
+                "message": "Epic stories are part of the upgrade plans. Open Upgrade plans, or pick a shorter length.",
+            },
         )
 
 
-def _refund_if_reserved(user_id: Optional[str], reserved_cost: int, reason: str) -> None:
+async def _refund_if_reserved(user_id: Optional[str], reserved_cost: int, reason: str) -> None:
     if user_id and reserved_cost > 0:
         try:
-            billing.credit_wallet(user_id, reserved_cost, f"refund:{reason}")
+            await run_in_threadpool(billing.credit_wallet, user_id, reserved_cost, f"refund:{reason}")
         except Exception:
-            pass
+            logger.exception("Could not refund %s credits for %s", reserved_cost, reason)
 
 
 class NarrateRequest(BaseModel):
-    text: str = Field(..., min_length=1)
+    text: str = Field(..., min_length=1, max_length=40000)  # well above the longest story the app writes
     language: str = Field(default="en-IN")
     speaker: Optional[str] = None
     pace: float = Field(default=1.0, ge=0.5, le=2.0)
@@ -227,10 +227,10 @@ async def process_content(
     resolved_mode = mode if mode in STORY_MODES else "story_and_quiz"
     resolved_length = length if length in STORY_LENGTHS else "medium"
 
-    _require_plan_for_epic(request, resolved_length)
+    await _require_plan_for_epic(request, resolved_length)
     cost = PROCESS_FILE_COST if file is not None else PROCESS_TEXT_COST
     sarvam = get_sarvam()
-    user_id, reserved = _reserve_for_user(request, cost, "process")
+    user_id, reserved = await _reserve_for_user(request, cost, "process")
 
     try:
         extracted_text = (text or "").strip()
@@ -276,20 +276,20 @@ async def process_content(
             "result": result,
         }
     except HTTPException as exc:
-        _refund_if_reserved(user_id, reserved, "process")
+        await _refund_if_reserved(user_id, reserved, "process")
         raise
     except ValueError as exc:
-        _refund_if_reserved(user_id, reserved, "process")
+        await _refund_if_reserved(user_id, reserved, "process")
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except httpx.HTTPStatusError as exc:
-        _refund_if_reserved(user_id, reserved, "process")
+        await _refund_if_reserved(user_id, reserved, "process")
         code = exc.response.status_code if exc.response is not None else 502
-        raise HTTPException(status_code=code, detail=f"Upstream Sarvam error ({code}).") from exc
+        raise HTTPException(status_code=upstream_status(code), detail=f"Upstream Sarvam error ({code}).") from exc
     except httpx.HTTPError as exc:
-        _refund_if_reserved(user_id, reserved, "process")
+        await _refund_if_reserved(user_id, reserved, "process")
         raise HTTPException(status_code=502, detail=f"Upstream network error: {exc}") from exc
     except Exception as exc:
-        _refund_if_reserved(user_id, reserved, "process")
+        await _refund_if_reserved(user_id, reserved, "process")
         logger.exception("Request failed")
         raise HTTPException(status_code=500, detail="Something went wrong. Please try again.") from exc
 
@@ -307,7 +307,7 @@ async def narrate_story(req: NarrateRequest, request: Request) -> dict[str, Any]
         )
 
     sarvam = get_sarvam()
-    user_id, reserved = _reserve_for_user(request, NARRATE_COST, "narrate")
+    user_id, reserved = await _reserve_for_user(request, NARRATE_COST, "narrate")
 
     try:
         safe_name = _sanitize_audio_filename(req.output_filename)
@@ -338,19 +338,19 @@ async def narrate_story(req: NarrateRequest, request: Request) -> dict[str, Any]
             "meta": meta,
         }
     except HTTPException as exc:
-        _refund_if_reserved(user_id, reserved, "narrate")
+        await _refund_if_reserved(user_id, reserved, "narrate")
         raise
     except ValueError as exc:
-        _refund_if_reserved(user_id, reserved, "narrate")
+        await _refund_if_reserved(user_id, reserved, "narrate")
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ApiError as exc:
-        _refund_if_reserved(user_id, reserved, "narrate")
-        raise HTTPException(status_code=exc.status_code or 502, detail=f"Sarvam: {_format_api_error(exc.body)}") from exc
+        await _refund_if_reserved(user_id, reserved, "narrate")
+        raise HTTPException(status_code=upstream_status(exc.status_code), detail=f"Sarvam: {_format_api_error(exc.body)}") from exc
     except httpx.HTTPError as exc:
-        _refund_if_reserved(user_id, reserved, "narrate")
+        await _refund_if_reserved(user_id, reserved, "narrate")
         raise HTTPException(status_code=502, detail=f"Upstream network error: {exc}") from exc
     except Exception as exc:
-        _refund_if_reserved(user_id, reserved, "narrate")
+        await _refund_if_reserved(user_id, reserved, "narrate")
         logger.exception("Request failed")
         raise HTTPException(status_code=500, detail="Something went wrong. Please try again.") from exc
 
@@ -424,10 +424,10 @@ async def create_book_audio_story(req: BookStoryRequest, request: Request) -> di
     resolved_length = req.length if req.length in STORY_LENGTHS else "medium"
     resolved_style = req.style if req.style in STORY_MODES else "cinematic"
 
-    _require_plan_for_epic(request, resolved_length)
+    await _require_plan_for_epic(request, resolved_length)
     cost = BOOK_STORY_NARRATED_COST if req.auto_narrate else BOOK_STORY_COST
     sarvam = get_sarvam()
-    user_id, reserved = _reserve_for_user(request, cost, "books_story")
+    user_id, reserved = await _reserve_for_user(request, cost, "books_story")
 
     try:
         result = await sarvam.generate_book_audio_story(
@@ -459,7 +459,7 @@ async def create_book_audio_story(req: BookStoryRequest, request: Request) -> di
                 logger.exception("Book narration failed")
                 narration_error = "Narration failed. The story is ready; try Play audio again."
                 extra = BOOK_STORY_NARRATED_COST - BOOK_STORY_COST
-                _refund_if_reserved(user_id, extra if reserved else 0, "books_narration")
+                await _refund_if_reserved(user_id, extra if reserved else 0, "books_narration")
                 reserved = BOOK_STORY_COST if reserved else 0
 
         return {
@@ -470,20 +470,20 @@ async def create_book_audio_story(req: BookStoryRequest, request: Request) -> di
             "narration_error": narration_error,
         }
     except HTTPException as exc:
-        _refund_if_reserved(user_id, reserved, "books_story")
+        await _refund_if_reserved(user_id, reserved, "books_story")
         raise
     except ValueError as exc:
-        _refund_if_reserved(user_id, reserved, "books_story")
+        await _refund_if_reserved(user_id, reserved, "books_story")
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except httpx.HTTPStatusError as exc:
-        _refund_if_reserved(user_id, reserved, "books_story")
+        await _refund_if_reserved(user_id, reserved, "books_story")
         code = exc.response.status_code if exc.response is not None else 502
-        raise HTTPException(status_code=code, detail=f"Upstream Sarvam error ({code}).") from exc
+        raise HTTPException(status_code=upstream_status(code), detail=f"Upstream Sarvam error ({code}).") from exc
     except httpx.HTTPError as exc:
-        _refund_if_reserved(user_id, reserved, "books_story")
+        await _refund_if_reserved(user_id, reserved, "books_story")
         raise HTTPException(status_code=502, detail=f"Upstream network error: {exc}") from exc
     except Exception as exc:
-        _refund_if_reserved(user_id, reserved, "books_story")
+        await _refund_if_reserved(user_id, reserved, "books_story")
         logger.exception("Request failed")
         raise HTTPException(status_code=500, detail="Something went wrong. Please try again.") from exc
 
@@ -505,6 +505,7 @@ async def get_audio(filename: str) -> FileResponse:
 
 app.include_router(sarvam_router)
 app.include_router(auth.router)
+app.include_router(account.router)
 app.include_router(billing.router)
 app.include_router(voice_agent.router)
 app.include_router(cowork.router)

@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { fetchWallet } from "./api.js";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { fetchWallet, IN_ANDROID_APP } from "./api.js";
+import DeleteAccount from "./DeleteAccount.jsx";
 import { BrandMark, Icon } from "./icons.jsx";
 import { TOOL_CATEGORIES, TOOLS } from "./tools.jsx";
 import { useFocusTrap } from "./ui.jsx";
@@ -58,6 +60,9 @@ export const PanelIcon = () => (
   </svg>
 );
 
+// The Android app cannot sell plans, so there this page only shows the balance.
+export const PLANS_LABEL = IN_ANDROID_APP ? "Credits" : "Upgrade plans";
+
 const DRAWER = "(max-width: 960px)";
 
 /** The left-hand list: home catalog first, then story desk and tools in collapsible groups. */
@@ -115,7 +120,7 @@ export function Sidebar({ open, active, onSelect, onClose }) {
       <nav className="side-scroll">
         {item("home", "Home", "sparkles", null, "All Sarvam AI products overview")}
         {item("desk", "Story desk", "book", null, "Write, upload or search, then generate a story")}
-        {item("plans", "Upgrade plans", "award", null, "₹49, ₹99 and ₹199 a month")}
+        {item("plans", PLANS_LABEL, "award", null, IN_ANDROID_APP ? "Your daily credits" : "₹49, ₹99 and ₹199 a month")}
         {TOOL_CATEGORIES.filter(([cat]) => cat !== "all").map(([cat, label]) => (
           <div className="side-group" key={cat}>
             <button
@@ -141,6 +146,8 @@ export function ProfileMenu({ user, onSignOut, theme, onToggleTheme, docsUrl, on
   const [open, setOpen] = useState(false);
   const wrap = useRef(null);
   const avatar = useRef(null);
+  const [deleting, setDeleting] = useState(false);
+  const closeDelete = useCallback(() => setDeleting(false), []);
   const name = user?.name || "Guest";
   const contact = user?.email || user?.phone || "";
   const [credits, setCredits] = useState(null);
@@ -186,13 +193,21 @@ export function ProfileMenu({ user, onSignOut, theme, onToggleTheme, docsUrl, on
           </button>
           <button type="button" onClick={() => { setOpen(false); onPlans(); }}>
             <Icon name="award" size={15} />
-            <span>Upgrade plans</span>
+            <span>{PLANS_LABEL}</span>
           </button>
           <a href="/privacy.html">Privacy policy</a>
-          <a href={docsUrl} target="_blank" rel="noreferrer">API docs ↗</a>
-          {user && <button type="button" className="profile-out" onClick={onSignOut}>Sign out</button>}
+          <a href="/terms.html">Terms of service</a>
+          {!IN_ANDROID_APP && <a href={docsUrl} target="_blank" rel="noreferrer">API docs ↗</a>}
+          {user && <button type="button" onClick={onSignOut}>Sign out</button>}
+          {user && (
+            <button type="button" className="profile-out" onClick={() => { setOpen(false); setDeleting(true); }}>
+              Delete account
+            </button>
+          )}
         </div>
       )}
+      {/* In the page body: the top bar's blur would otherwise trap a fixed layer inside it. */}
+      {deleting && user && createPortal(<DeleteAccount user={user} onClose={closeDelete} />, document.body)}
     </div>
   );
 }

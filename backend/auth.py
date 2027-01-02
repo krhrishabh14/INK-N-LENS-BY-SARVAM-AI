@@ -59,8 +59,10 @@ def _database_url() -> str:
 
 
 @contextmanager
-def _db():
-    """Yields run(sql, params) -> first row or None. Commits on success."""
+def connect(sqlite_path: str | os.PathLike):
+    """Yields run(sql, params) -> first row or None. Commits on success, rolls back on an error.
+
+    Uses Postgres when DATABASE_URL is set, and the given SQLite file otherwise."""
     url = _database_url()
     if url:
         import psycopg
@@ -68,7 +70,7 @@ def _db():
         conn = psycopg.connect(url, connect_timeout=10)
         mark = "%s"
     else:
-        path = Path(os.getenv("AUTH_DB_PATH") or Path(__file__).resolve().parent / "data" / "users.db")
+        path = Path(sqlite_path)
         path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(path, timeout=10)
         mark = "?"
@@ -84,6 +86,10 @@ def _db():
         conn.close()
 
 
+def _db():
+    return connect(os.getenv("AUTH_DB_PATH") or Path(__file__).resolve().parent / "data" / "users.db")
+
+
 _ready: set[str] = set()
 
 
@@ -95,6 +101,10 @@ def db():
             run(
                 "CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE, phone TEXT UNIQUE, "
                 "password_hash TEXT, name TEXT NOT NULL, token_version INTEGER NOT NULL DEFAULT 0)"
+            )
+            run(
+                "CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, "
+                "reason TEXT NOT NULL, content TEXT NOT NULL, created_at DOUBLE PRECISION NOT NULL)"
             )
         _ready.add(target)
     with _db() as run:
@@ -158,10 +168,10 @@ def current_user(header: str) -> dict | None:
     if not data:
         return None
     with db() as run:
-        row = run("SELECT id, name, email, phone, token_version FROM users WHERE id = ?", (data["u"],))
+        row = run("SELECT id, name, email, phone, token_version, password_hash FROM users WHERE id = ?", (data["u"],))
     if not row or row[4] != data["v"]:
         return None
-    return {"id": row[0], "name": row[1], "email": row[2], "phone": row[3]}
+    return {"id": row[0], "name": row[1], "email": row[2], "phone": row[3], "has_password": bool(row[5])}
 
 
 def _recent(key: str) -> list[float]:
@@ -183,10 +193,10 @@ def over_limit(key: str, limit: int, window: int = WINDOW, record: bool = True) 
         return False
 
 
-def _session(user_id: str, version: int, name: str, email: str | None, phone: str | None) -> dict:
+def _session(user_id: str, version: int, name: str, email: str | None, phone: str | None, has_password: bool) -> dict:
     return {
         "token": make_token(user_id, version),
-        "user": {"id": user_id, "name": name, "email": email, "phone": phone},
+        "user": {"id": user_id, "name": name, "email": email, "phone": phone, "has_password": has_password},
     }
 
 
@@ -252,7 +262,7 @@ def signup(body: SignupRequest, request: Request):
     if not created:
         raise HTTPException(409, "An account already exists for this. Please sign in.")
     email, phone = (identifier, None) if kind == "email" else (None, identifier)
-    return _session(user_id, 0, name, email, phone)
+    return _session(user_id, 0, name, email, phone, True)
 
 
 @router.post("/login")
@@ -269,7 +279,7 @@ def login(body: LoginRequest):
         over_limit(key, MAX_FAILED_LOGINS)
         raise HTTPException(401, "Incorrect email/phone or password.")
     _hits.pop(key, None)
-    return _session(row[0], row[5], row[2], row[3], row[4])
+    return _session(row[0], row[5], row[2], row[3], row[4], True)
 
 
 def verify_google(credential: str) -> dict:
@@ -307,7 +317,7 @@ def google_login(body: GoogleRequest):
             # Remove that password and end its sessions so nobody can squat on it.
             run("UPDATE users SET password_hash = NULL, token_version = token_version + 1 WHERE id = ?", (row[0],))
             row = (row[0], row[1], None, row[3] + 1, row[4])
-    return _session(row[0], row[3], row[1], email, row[4])
+    return _session(row[0], row[3], row[1], email, row[4], False)
 
 
 @router.get("/me")

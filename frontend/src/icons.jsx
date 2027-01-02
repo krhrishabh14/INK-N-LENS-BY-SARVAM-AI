@@ -252,6 +252,12 @@ export const Icon = ({ name, size = 18, strokeWidth = 1.75, className = "" }) =>
           <path d="M8 5v14M16 5v14" strokeWidth="4" />
         </svg>
       );
+    case "flag":
+      return (
+        <svg {...p}>
+          <path d="M5 21V4h11l-2 4 2 4H5" />
+        </svg>
+      );
     case "send":
       return (
         <svg {...p}>

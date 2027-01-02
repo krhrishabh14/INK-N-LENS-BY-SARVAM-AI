@@ -518,3 +518,5 @@
   .inl-btn-ghost, .inl-lang-pill { min-height: 44px; }
   .inl-btn-icon { min-width: 44px; }
 }
+
+.inl-footer-links a { display: inline-flex; align-items: center; min-height: 44px; margin-right: 16px; color: inherit; }

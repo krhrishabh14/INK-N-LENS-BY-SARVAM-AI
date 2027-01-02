@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
@@ -21,11 +22,13 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -33,8 +36,11 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
 
 private const val SITE = "https://ink-n-lens.vercel.app"
+/** The tools, not the website's front page. */
+private const val START = "$SITE/?view=home"
 private const val FILE_REQUEST = 1
 private const val MIC_REQUEST = 2
 
@@ -44,6 +50,7 @@ class MainActivity : Activity() {
     private lateinit var errorView: View
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var micRequest: PermissionRequest? = null
+    private var pageCrashed = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,7 +62,7 @@ class MainActivity : Activity() {
         root.addView(errorView, MATCH_PARENT, MATCH_PARENT)
         // Keep content clear of the status bar, navigation bar and keyboard.
         root.setOnApplyWindowInsetsListener { view, insets ->
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
+            if (Build.VERSION.SDK_INT >= 30) {
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
                 view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
                 WindowInsets.CONSUMED
@@ -69,6 +76,7 @@ class MainActivity : Activity() {
         web.settings.domStorageEnabled = true
         web.settings.mediaPlaybackRequiresUserGesture = false
         web.settings.allowFileAccess = false
+        web.settings.allowContentAccess = false // uploads do not need it
         web.settings.userAgentString = web.settings.userAgentString + " InkNLensAndroid"
         web.addJavascriptInterface(Saver(), "InkAndroid")
         web.webViewClient = Client()
@@ -76,7 +84,12 @@ class MainActivity : Activity() {
         web.setDownloadListener { url, userAgent, disposition, mime, _ ->
             download(url, userAgent, URLUtil.guessFileName(url, disposition, mime))
         }
-        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(SITE)
+        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(START)
+
+        // Android 16 no longer calls onBackPressed for apps that target it.
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
+        }
     }
 
     private fun isOurs(uri: Uri) = uri.scheme == "https" && uri.host == Uri.parse(SITE).host
@@ -98,6 +111,17 @@ class MainActivity : Activity() {
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) errorView.visibility = View.VISIBLE
+        }
+
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            if (request.isForMainFrame && response.statusCode >= 500) errorView.visibility = View.VISIBLE
+        }
+
+        /** Without this, Android closes the whole app when it reclaims the page's memory. */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            pageCrashed = true
+            recreate()
+            return true
         }
     }
 
@@ -211,12 +235,15 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        web.saveState(outState)
+        if (!pageCrashed) web.saveState(outState)
     }
 
+    /** Only Android 12 and older call this. */
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (web.canGoBack()) web.goBack() else @Suppress("DEPRECATION") super.onBackPressed()
+    override fun onBackPressed() = goBack()
+
+    private fun goBack() {
+        if (web.canGoBack()) web.goBack() else finish()
     }
 
     override fun onDestroy() {

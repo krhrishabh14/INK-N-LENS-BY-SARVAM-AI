@@ -1,4 +1,5 @@
 import React, { useRef, useState } from "react";
+import { IN_ANDROID_APP } from "../api.js";
 import { HIGHLIGHTS, SARVAM_TOOLS } from "../data/sarvamTools";
 import { BrandMark } from "../icons.jsx";
 import { useCursorSpotlight } from "../hooks/useCursorSpotlight";
@@ -6,10 +7,6 @@ import "../styles/landingPage.css";
 
 const APK_URL =
   "https://github.com/krhrishabh14/INK-N-LENS/releases/latest/download/ink-n-lens.apk";
-
-// The Android app shows this page too, where a link to download the app makes no sense.
-const IN_ANDROID_APP =
-  typeof navigator !== "undefined" && navigator.userAgent.includes("InkNLensAndroid");
 
 const WORKFLOW_STEPS = [
   {
@@ -280,9 +277,11 @@ export default function LandingPage({
                 <ThemeIcon theme={theme} />
               </button>
             )}
-            <button type="button" onClick={onOpenPricing} className="inl-btn-ghost">
-              Pricing
-            </button>
+            {!IN_ANDROID_APP && (
+              <button type="button" onClick={onOpenPricing} className="inl-btn-ghost">
+                Pricing
+              </button>
+            )}
             <button type="button" onClick={onLaunchStudio} className="inl-btn-primary">
               Launch Studio
             </button>
@@ -428,13 +427,15 @@ export default function LandingPage({
           <div>
             <h2 style={{ margin: "0 0 6px" }}>Ready to turn your reading list into a studio?</h2>
             <p className="inl-section-sub">
-              Jump straight into Story desk or compare plans when you need higher usage limits.
+              Jump straight into Story desk{IN_ANDROID_APP ? "." : " or compare plans when you need higher usage limits."}
             </p>
           </div>
           <div className="inl-cta-row">
-            <button type="button" onClick={onOpenPricing} className="inl-btn-ghost">
-              View Pricing
-            </button>
+            {!IN_ANDROID_APP && (
+              <button type="button" onClick={onOpenPricing} className="inl-btn-ghost">
+                View Pricing
+              </button>
+            )}
             <button type="button" onClick={onLaunchStudio} className="inl-btn-primary-lg">
               Launch Studio
             </button>
@@ -446,6 +447,11 @@ export default function LandingPage({
         <div className="inl-footer-inner">
           <span>Ink n Lens · Stories Reimagined</span>
           <span>23 Indian Languages · Powered by Sarvam AI</span>
+          <nav className="inl-footer-links" aria-label="Legal">
+            <a href="/privacy.html">Privacy policy</a>
+            <a href="/terms.html">Terms of service</a>
+            <a href="/delete-account.html">Delete account</a>
+          </nav>
         </div>
       </footer>
     </div>

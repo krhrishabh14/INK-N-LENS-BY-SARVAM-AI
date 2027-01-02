@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { createRazorpayOrder, fetchWallet } from "./api.js";
+import { createRazorpayOrder, fetchWallet, IN_ANDROID_APP } from "./api.js";
 import { ErrorAlert } from "./ui.jsx";
 
 // Shown to guests and while the wallet loads; the server's list wins once it arrives.
@@ -59,6 +59,19 @@ export default function Plans({ active, user, onRequireAuth, notify }) {
       setBusy("");
     }
   };
+
+  if (IN_ANDROID_APP) {
+    return (
+      <div className="plans">
+        <h2>Credits</h2>
+        <p className="note">
+          {user && wallet ? `You have ${wallet.credits} credits. ` : ""}
+          Every account is topped up to {wallet?.free_daily ?? 30} free credits each day at 5:30 am IST.
+        </p>
+        <ErrorAlert message={error} />
+      </div>
+    );
+  }
 
   const packs = wallet?.packs || DEFAULT_PACKS;
   const off = Boolean(user && wallet && !wallet.payments_enabled);

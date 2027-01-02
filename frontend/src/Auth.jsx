@@ -1,12 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, getToken, setToken } from "./api.js";
+import { api, getToken, IN_ANDROID_APP, setToken } from "./api.js";
 import { BrandMark } from "./icons.jsx";
 import Scene3D from "./Scene3D.jsx";
 import { useFocusTrap } from "./ui.jsx";
-
-// Google does not allow its sign-in inside an embedded web view, so the Android app offers password login only.
-const IN_ANDROID_APP =
-  typeof navigator !== "undefined" && navigator.userAgent.includes("InkNLensAndroid");
 
 /**
  * Non-blocking auth gate:
@@ -146,9 +142,9 @@ export default function AuthGate({
         </button>
       )}
 
-      <a className="auth-note" href="/privacy.html">
-        Privacy policy
-      </a>
+      <p className="auth-note">
+        By signing in you accept the <a href="/terms.html">Terms</a> and <a href="/privacy.html">Privacy policy</a>.
+      </p>
     </div>
   );
 
@@ -274,6 +270,9 @@ function AuthForm({ googleId, onSignIn }) {
       </form>
       {googleId && !IN_ANDROID_APP && (
         <GoogleButton clientId={googleId} onSignIn={onSignIn} onError={setError} />
+      )}
+      {IN_ANDROID_APP && (
+        <p className="auth-note">Google sign-in works on the website only. In the app, use an email or phone number and a password.</p>
       )}
     </>
   );
